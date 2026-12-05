@@ -5,7 +5,7 @@
 [![Android CI](https://github.com/ankitsny/DriveTracker/actions/workflows/android.yml/badge.svg)](https://github.com/ankitsny/DriveTracker/actions/workflows/android.yml)
 [![Release](https://img.shields.io/github/v/release/ankitsny/DriveTracker)](https://github.com/ankitsny/DriveTracker/releases)
 [![Downloads](https://img.shields.io/github/downloads/ankitsny/DriveTracker/total?style=flat&color=brightgreen)](https://github.com/ankitsny/DriveTracker/releases)
-[![License: MIT](https://img.shields.io/github/license/ankitsny/DriveTracker?style=flat)](https://github.com/ankitsny/DriveTracker/blob/main/LICENSE)
+[![License](https://img.shields.io/github/license/ankitsny/DriveTracker?style=flat&v=2)](https://github.com/ankitsny/DriveTracker/blob/main/LICENSE)
 [![Android Auto](https://img.shields.io/badge/Android%20Auto-Supported-3DDC84?style=flat&logo=androidauto&logoColor=white)](#android-auto)
 [![Target SDK](https://img.shields.io/badge/Target%20SDK-35-blue?style=flat)](https://developer.android.com/tools/releases/platforms)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-26-brightgreen)](https://developer.android.com/about/versions/oreo)
