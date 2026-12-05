@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
         <!-- Debug only: simulate Android Auto connect/disconnect from adb. See README. -->
         <receiver
             android:name=".auto.DebugCarConnectionReceiver"
             android:exported="true"
-            tools:ignore="ExportedReceiver"
-            xmlns:tools="http://schemas.android.com/tools">
+            tools:ignore="ExportedReceiver">
             <intent-filter>
                 <action android:name="com.drivetracker.debug.CAR" />
             </intent-filter>
+        </receiver>
+        <receiver android:name="com.drivetracker.tpms.DebugTpmsReceiver"
+            android:exported="true" tools:ignore="ExportedReceiver">
+            <intent-filter><action android:name="com.drivetracker.debug.TPMS" /></intent-filter>
         </receiver>
     </application>
 </manifest>

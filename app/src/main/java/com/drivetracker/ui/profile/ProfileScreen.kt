@@ -184,25 +184,18 @@ fun ProfileScreen(
                     )
                 }
 
-                Button(
-                    onClick = onContinue,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentTeal)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Filled.History, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text("View Trip History", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onOpenTpms,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CardBackground)
-                ) {
-                    Text("Tyre Pressure (TPMS)", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    SecondaryTile(
+                        icon = Icons.Filled.History, label = "History",
+                        onClick = onContinue, modifier = Modifier.weight(1f)
+                    )
+                    SecondaryTile(
+                        icon = Icons.Filled.DirectionsCar, label = "Tyres",
+                        onClick = onOpenTpms, modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -345,6 +338,31 @@ private fun AutoStartCard() {
                 Spacer(Modifier.height(6.dp))
                 Text("✓ Hands-free start ready", color = Color(0xFF34C759), fontSize = 12.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(72.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = CardBackground,
+    ) {
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(icon, contentDescription = null, tint = AccentTeal)
+            Spacer(Modifier.height(4.dp))
+            Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

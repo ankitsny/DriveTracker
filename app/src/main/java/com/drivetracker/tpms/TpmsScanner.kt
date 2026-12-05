@@ -8,6 +8,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.util.Log
+import com.drivetracker.auto.CarConnectionMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,6 +35,21 @@ class TpmsScanner @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val readings = MutableStateFlow<Map<String, TpmsSensor>>(emptyMap())
+
+    /** User pressed "Scan" on the phone screen (off-car). Android Auto drives auto-scan separately. */
+    private val manual = MutableStateFlow(false)
+
+    /** Scan runs automatically while Android Auto is connected, or while the user holds a manual scan. */
+    val active: StateFlow<Boolean> =
+        combine(CarConnectionMonitor.connected, manual) { car, m -> car || m }
+            .stateIn(scope, SharingStarted.Eagerly, false)
+
+    init {
+        scope.launch { active.collect { on -> if (on) startScanning() else stopScanning() } }
+    }
+
+    /** Off-car manual control from the TPMS screen. No effect on the Android Auto auto-scan. */
+    fun setManualScan(on: Boolean) { manual.value = on }
 
     /** Sensors seen this scan, assigned wheels first, with the user's wheel labels applied. */
     val sensors: StateFlow<List<TpmsSensor>> =
@@ -61,8 +78,24 @@ class TpmsScanner @Inject constructor(
         }
     }
 
+    /** Debug only: inject synthetic sensors so the UI can be seen without live (awake) hardware. */
+    fun injectDemo() {
+        val now = System.currentTimeMillis()
+        val demo = listOf(
+            Wheel.FRONT_LEFT to Triple(32, 28, 95),
+            Wheel.FRONT_RIGHT to Triple(33, 29, 92),
+            Wheel.REAR_LEFT to Triple(23, 31, 88),   // under-inflated, shows red
+            Wheel.REAR_RIGHT to Triple(30, 30, 90),
+        ).mapIndexed { i, (w, v) ->
+            val mac = "C0:FF:EE:00:00:0${i + 1}"
+            store.assign(mac, w)
+            mac to TpmsSensor(mac, w, TpmsReading(mac, v.first, v.second, v.third, encrypted = true), rssi = -60 - i, lastSeenMs = now)
+        }
+        readings.value = readings.value + demo
+    }
+
     @SuppressLint("MissingPermission") // caller guarantees BLUETOOTH_SCAN / location is granted
-    fun start() {
+    private fun startScanning() {
         if (scanner != null) return
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -82,7 +115,7 @@ class TpmsScanner @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    fun stop() {
+    private fun stopScanning() {
         try {
             scanner?.stopScan(callback)
         } catch (e: Exception) {

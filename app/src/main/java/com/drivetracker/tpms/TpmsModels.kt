@@ -19,13 +19,33 @@ data class TpmsReading(
 )
 
 /** Wheel position a sensor is mapped to. OTHER = seen but not yet assigned. */
-enum class Wheel(val label: String) {
-    FRONT_LEFT("Front left"),
-    FRONT_RIGHT("Front right"),
-    REAR_LEFT("Rear left"),
-    REAR_RIGHT("Rear right"),
-    SPARE("Spare"),
-    OTHER("Unassigned"),
+enum class Wheel(val label: String, val code: String) {
+    FRONT_LEFT("Front left", "FL"),
+    FRONT_RIGHT("Front right", "FR"),
+    REAR_LEFT("Rear left", "RL"),
+    REAR_RIGHT("Rear right", "RR"),
+    SPARE("Spare / stepney", "SP"),
+    OTHER("Unassigned", "–"),
+    ;
+    /** The four road wheels (used by the car diagram); SPARE and OTHER are listed separately. */
+    companion object { val ROAD = listOf(FRONT_LEFT, FRONT_RIGHT, REAR_LEFT, REAR_RIGHT) }
+}
+
+/** Pressure-alert behaviour. */
+enum class AlertMode { ON, OFF, OFF_UNTIL_AA }
+
+/**
+ * Target pressure and alert settings. One target for all wheels (spare included); alerts fire when
+ * a wheel is more than [tolerancePsi] away from [targetPsi].
+ */
+data class TpmsConfig(
+    val targetPsi: Int = 33,
+    val tolerancePsi: Int = 4,
+    val mode: AlertMode = AlertMode.ON,
+) {
+    fun low() = targetPsi - tolerancePsi
+    fun high() = targetPsi + tolerancePsi
+    fun outOfBand(psi: Int) = psi < low() || psi > high()
 }
 
 /** A sensor as currently seen in a scan: its latest reading plus signal/freshness. */

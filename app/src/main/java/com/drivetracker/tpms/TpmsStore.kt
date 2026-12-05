@@ -15,16 +15,39 @@ import javax.inject.Singleton
 class TpmsStore @Inject constructor(@ApplicationContext context: Context) {
 
     private val prefs = context.getSharedPreferences("tpms_wheels", Context.MODE_PRIVATE)
+    private val cfg = context.getSharedPreferences("tpms_config", Context.MODE_PRIVATE)
     private val _mapping = MutableStateFlow(load())
     val mapping: StateFlow<Map<String, Wheel>> = _mapping
+
+    private val _config = MutableStateFlow(loadConfig())
+    val config: StateFlow<TpmsConfig> = _config
+
+    private fun loadConfig() = TpmsConfig(
+        targetPsi = cfg.getInt("target", 33),
+        tolerancePsi = cfg.getInt("tolerance", 4),
+        mode = runCatching { AlertMode.valueOf(cfg.getString("mode", "ON")!!) }.getOrDefault(AlertMode.ON),
+    )
+
+    fun setConfig(c: TpmsConfig) {
+        cfg.edit().putInt("target", c.targetPsi).putInt("tolerance", c.tolerancePsi)
+            .putString("mode", c.mode.name).apply()
+        _config.value = c
+    }
 
     private fun load(): Map<String, Wheel> = prefs.all.mapNotNull { (mac, v) ->
         (v as? String)?.let { name -> runCatching { mac to Wheel.valueOf(name) }.getOrNull() }
     }.toMap()
 
+    /** Assign a sensor to a wheel. Exclusive: any other sensor already on that wheel is freed. */
     fun assign(mac: String, wheel: Wheel) {
-        if (wheel == Wheel.OTHER) prefs.edit().remove(mac).apply()
-        else prefs.edit().putString(mac, wheel.name).apply()
+        val e = prefs.edit()
+        if (wheel == Wheel.OTHER) {
+            e.remove(mac)
+        } else {
+            _mapping.value.filter { it.value == wheel }.keys.forEach { e.remove(it) }
+            e.putString(mac, wheel.name)
+        }
+        e.apply()
         _mapping.value = load()
     }
 

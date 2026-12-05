@@ -55,12 +55,15 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
             // Hosts throttle template updates; refresh at most once every 2 s.
+            val scanner = dagger.hilt.android.EntryPointAccessors
+                .fromApplication(carContext.applicationContext, TpmsEntryPoint::class.java).scanner()
             combine(
                 DriveTrackingService.liveData,
                 DriveTrackingService.isTracking,
                 DriveTrackingService.isPaused,
-                DriveTrackingService.stopPrompt
-            ) { a, b, c, d -> listOf(a, b, c, d) }
+                DriveTrackingService.stopPrompt,
+                scanner.sensors
+            ) { arr -> arr.toList() }
                 .sample(2_000L)
                 .collect { invalidate() }
         }
@@ -72,6 +75,19 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
 
     private fun row(title: CharSequence, text: CharSequence, res: Int, tint: CarColor) =
         Row.Builder().setTitle(title).addText(text).setImage(icon(res, tint), Row.IMAGE_TYPE_ICON).build()
+
+    /** Live tyre pressures for assigned sensors, newest-first, or null if none seen yet. */
+    private fun tyreRow(): Row? {
+        val scanner = dagger.hilt.android.EntryPointAccessors
+            .fromApplication(carContext.applicationContext, TpmsEntryPoint::class.java).scanner()
+        val now = System.currentTimeMillis()
+        val tyres = scanner.sensors.value
+            .filter { it.wheel != com.drivetracker.tpms.Wheel.OTHER && now - it.lastSeenMs < 120_000 }
+        if (tyres.isEmpty()) return null
+        val summary = tyres.joinToString("  ·  ") { "${it.wheel.code} ${it.reading.pressurePsi}" }
+        val anyBad = tyres.any { it.reading.pressurePsi < 25 || it.reading.pressurePsi > 40 }
+        return row("Tyres (PSI)", summary, R.drawable.ic_car_tyre, if (anyBad) CarColor.RED else CarColor.GREEN)
+    }
 
     private fun scoreColor(score: Int) = when {
         score >= 85 -> CarColor.GREEN
@@ -120,29 +136,21 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
         // Pane actions, which hosts render as huge full-width buttons.
         val strip = ActionStrip.Builder()
         if (isTracking) {
-            val events = data.brakeEvents + data.sharpTurns + data.hardAccels
             pane.addRow(row(
                 "${"%.1f".format(data.distanceKm)} km  ·  ${formatDuration(data.durationMs)}",
                 "Avg ${data.avgSpeedKmh.toInt()} km/h  ·  ${data.stopsCount} stops" +
                     if (!supportsImage) "  ·  now ${data.speedKmh.toInt()} km/h" else "",
                 R.drawable.ic_car_route, CarColor.BLUE
             ))
-            pane.addRow(row(
-                if (events == 0) "No harsh events" else "$events harsh event${if (events == 1) "" else "s"}",
-                "${data.brakeEvents} brakes · ${data.sharpTurns} turns · ${data.hardAccels} launches",
-                R.drawable.ic_car_warning, if (events == 0) CarColor.GREEN else CarColor.YELLOW
-            ))
             // Shield tint carries the grade (colour spans aren't allowed in pane rows).
+            // Pane allows few rows, so score + harsh-event counts share one row.
             val sc = scoreColor(data.safetyScore)
             pane.addRow(row(
                 "Safety score  ${data.safetyScore}/100",
-                when {
-                    data.safetyScore >= 85 -> "Smooth driving — keep it up"
-                    data.safetyScore >= 70 -> "A few harsh moments"
-                    else -> "Ease off the brakes and corners"
-                },
+                "${data.brakeEvents} brakes · ${data.sharpTurns} turns · ${data.hardAccels} launches",
                 R.drawable.ic_car_shield, sc
             ))
+            tyreRow()?.let { pane.addRow(it) }
             strip.addAction(
                 Action.Builder()
                     .setIcon(icon(
@@ -173,6 +181,7 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
                 "Hard brakes, sharp turns and launches lower your score",
                 R.drawable.ic_car_shield, CarColor.GREEN
             ))
+            tyreRow()?.let { pane.addRow(it) }
             strip.addAction(
                 Action.Builder()
                     .setIcon(icon(R.drawable.ic_car_play, CarColor.GREEN))
@@ -193,4 +202,10 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
             .setActionStrip(strip.build())
             .build()
     }
+}
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface TpmsEntryPoint {
+    fun scanner(): com.drivetracker.tpms.TpmsScanner
 }
