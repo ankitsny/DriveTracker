@@ -114,8 +114,12 @@ fun DriveTrackerApp(
                             },
                             onResumeTrip = {
                                 navController.navigate("ongoing")
-                            }
+                            },
+                            onOpenTpms = { navController.navigate("tpms") }
                         )
+                    }
+                    composable("tpms") {
+                        com.drivetracker.tpms.TpmsScreen(onBack = { navController.popBackStack() })
                     }
                     composable("history") {
                         HistoryScreen(

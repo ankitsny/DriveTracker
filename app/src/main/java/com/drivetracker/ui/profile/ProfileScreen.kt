@@ -31,6 +31,7 @@ fun ProfileScreen(
     onContinue: () -> Unit = {},
     onStartTrip: () -> Unit = {},
     onResumeTrip: () -> Unit = {},
+    onOpenTpms: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val stats by viewModel.driveStats.collectAsState()
@@ -192,6 +193,16 @@ fun ProfileScreen(
                     Icon(Icons.Filled.History, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(8.dp))
                     Text("View Trip History", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onOpenTpms,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CardBackground)
+                ) {
+                    Text("Tyre Pressure (TPMS)", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

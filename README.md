@@ -49,6 +49,9 @@ A smooth, everyday drive comfortably scores an **A (90+)**.
 - Interactive **OSMDroid (OpenStreetMap)** route map with start/end markers and pins for every hard-brake and sharp-turn event
 - Three **time-series charts** (Speed, G-Force, Elevation) with actual clock time on the X-axis
 
+### Tyre Pressure (TPMS)
+- Reads your own Treel / Smart Tyre sensors over Bluetooth — live pressure, temperature, battery — with **no login or cloud**
+
 ### Android Auto
 On the car screen DriveTracker shows a live **speed gauge**, the trip (distance, duration, average
 speed, stops), harsh events and the safety score. **Pause / Resume** and **Stop** are compact buttons
@@ -111,8 +114,27 @@ which installs next to the real app with its own data.
 
 The DHU takes commands on stdin, which is handy for scripting: `tap x y`, `dpad down`, `keycode home`, `screenshot file.png`.
 
+### Tyre Pressure (TPMS)
+DriveTracker reads **Treel / Smart Tyre** TPMS sensors straight off the air — no account, no server.
+
+- **How a sensor is recognised:** by its own BLE advertisement, not any server list. A Treel advert
+  carries the 16-bit service UUID `0xFFE0` plus a 16-byte block that decrypts with the sensor's fixed
+  key (legacy units advertise a fixed Treel iBeacon UUID instead). The **sensor's Bluetooth MAC is its
+  ID**. Pressure (PSI), surface temperature (°C) and battery are decoded on-device.
+- **Assign wheels once:** each detected MAC is tapped and mapped to a wheel (front-left, …). The app
+  remembers the mapping locally. Server login in the vendor app only stored this same mapping plus
+  alert thresholds — none of it is needed to read pressure.
+- **Waking sensors:** TPMS sensors sleep when parked and broadcast once the wheel turns or the valve is
+  pressed. Open the screen while driving (or press a tyre) to see live values.
+
+Decoding is reverse-engineered for **interoperability with hardware you own**; see
+`tpms/TpmsParser.kt` (unit-tested in `TpmsParserTest.kt`).
+
 ### Privacy First
 All data is stored locally in a **Room database** on the device. No cloud accounts, no API keys, no analytics.
+
+The **TPMS** feature reads your own Treel / *Smart Tyre Car & Bike* sensors directly over Bluetooth, with
+no login and no server call — unlike the vendor app, which demands an account and broad permissions.
 
 ---
 
@@ -205,6 +227,7 @@ make help       # list all targets
 | `ACCESS_BACKGROUND_LOCATION` | *Optional.* Hands-free Android Auto auto-start |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | *Optional.* Hands-free Android Auto auto-start |
 | `RECEIVE_BOOT_COMPLETED` | Re-arm the Android Auto listener after reboot |
+| `BLUETOOTH_SCAN` (`neverForLocation`) | Read TPMS tyre sensors over BLE (scan only, no pairing) |
 
 ---
 

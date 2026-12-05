@@ -1,0 +1,38 @@
+package com.drivetracker.tpms
+
+/**
+ * One decoded Treel/Smart-Tyre TPMS advertisement.
+ *
+ * Decoding is reverse-engineered from the Smart Tyre app so DriveTracker can read the user's own
+ * sensors directly over BLE, with no account, login or cloud call. Sensor identity is the BLE MAC.
+ *
+ * @property pressurePsi tyre pressure in PSI (the unit the sensors broadcast in)
+ * @property tempC surface temperature in °C
+ * @property batteryPct battery 0..100, or null when the advertisement does not carry it (legacy)
+ */
+data class TpmsReading(
+    val mac: String,
+    val pressurePsi: Int,
+    val tempC: Int,
+    val batteryPct: Int?,
+    val encrypted: Boolean,
+)
+
+/** Wheel position a sensor is mapped to. OTHER = seen but not yet assigned. */
+enum class Wheel(val label: String) {
+    FRONT_LEFT("Front left"),
+    FRONT_RIGHT("Front right"),
+    REAR_LEFT("Rear left"),
+    REAR_RIGHT("Rear right"),
+    SPARE("Spare"),
+    OTHER("Unassigned"),
+}
+
+/** A sensor as currently seen in a scan: its latest reading plus signal/freshness. */
+data class TpmsSensor(
+    val mac: String,
+    val wheel: Wheel,
+    val reading: TpmsReading,
+    val rssi: Int,
+    val lastSeenMs: Long,
+)
