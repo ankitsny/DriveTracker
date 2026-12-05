@@ -134,30 +134,23 @@ fun ProfileScreen(
 
                 item {
                     EventCard(
-                        title = "Hard Brakes",
-                        value = "${stats.totalBrakeEvents}",
-                        description = "Emergency braking events detected",
-                        iconColor = Color(0xFFFF9500)
+                        title = "Hard Accelerations",
+                        value = "${stats.totalHardAccels}",
+                        description = "Aggressive launches detected",
+                        iconColor = Color(0xFFBF5AF2)
                     )
                 }
 
                 item {
                     EventCard(
                         title = "Sharp Turns",
-                        value = "${stats.totalLeftTurns + stats.totalRightTurns}",
-                        description = "${stats.totalLeftTurns}L / ${stats.totalRightTurns}R detected",
-                        iconColor = Color(0xFF0A84FF)
+                        value = "${stats.totalSharpTurns}",
+                        description = "Fast cornering • ${stats.totalLeftTurns}L / ${stats.totalRightTurns}R turns overall",
+                        iconColor = Color(0xFFFF9500)
                     )
                 }
 
-                item {
-                    EventCard(
-                        title = "Fastest 0–100",
-                        value = if (stats.best0to100Ms > 0) "%.1f s".format(stats.best0to100Ms / 1000f) else "--",
-                        description = "Best acceleration time",
-                        iconColor = Color(0xFF34C759)
-                    )
-                }
+                item { AutoStartCard() }
             }
 
             // Buttons pinned at bottom
@@ -263,5 +256,84 @@ fun EventCard(title: String, value: String, description: String, iconColor: Colo
             Text(description, color = TextSecondary, fontSize = 13.sp)
         }
         Text(value, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Auto-start toggle + hands-free setup. Android 14 only lets an app start GPS tracking with
+ * nothing on screen if it has "Allow all the time" location and isn't battery-optimised;
+ * without those, Android Auto connections show a one-tap "Start trip" prompt instead.
+ */
+@Composable
+private fun AutoStartCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val monitor = com.drivetracker.auto.CarConnectionMonitor
+    var autoStart by remember { mutableStateOf(monitor.isAutoStartEnabled(ctx)) }
+    var refresh by remember { mutableIntStateOf(0) }
+    // Re-check permissions whenever we come back from a system settings screen.
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    val bgLoc = remember(refresh) { monitor.hasBackgroundLocation(ctx) }
+    val battery = remember(refresh) { monitor.isIgnoringBatteryOptimizations(ctx) }
+
+    val bgLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { refresh++ }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CardBackground)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-start with Android Auto", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Start or resume a trip when Android Auto connects; ask to stop when it disconnects.",
+                        color = TextSecondary, fontSize = 12.sp
+                    )
+                }
+                Switch(checked = autoStart, onCheckedChange = {
+                    autoStart = it
+                    monitor.setAutoStartEnabled(ctx, it)
+                })
+            }
+            if (autoStart && (!bgLoc || !battery)) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "For fully hands-free start (phone in pocket), allow these. Otherwise you'll get a one-tap \"Start trip\" prompt on the car screen.",
+                    color = TextSecondary, fontSize = 12.sp
+                )
+                if (!bgLoc && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    TextButton(onClick = {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                            // Android 11+ can only grant "all the time" from the settings page.
+                            ctx.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(android.net.Uri.fromParts("package", ctx.packageName, null))
+                            )
+                        } else bgLauncher.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    }) { Text("Location → \"Allow all the time\"") }
+                }
+                if (!battery) {
+                    TextButton(onClick = {
+                        @android.annotation.SuppressLint("BatteryLife")
+                        val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            .setData(android.net.Uri.parse("package:${ctx.packageName}"))
+                        ctx.startActivity(i)
+                    }) { Text("Battery → Unrestricted") }
+                }
+            } else if (autoStart) {
+                Spacer(Modifier.height(6.dp))
+                Text("✓ Hands-free start ready", color = Color(0xFF34C759), fontSize = 12.sp)
+            }
+        }
     }
 }

@@ -1,60 +1,196 @@
 package com.drivetracker.auto
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.model.*
 import androidx.car.app.validation.HostValidator
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.drivetracker.R
 import com.drivetracker.sensors.DriveTrackingService
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 
 class DriveCarAppService : CarAppService() {
     override fun createHostValidator(): HostValidator {
-        return HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        // Debug builds accept any host (needed for the Desktop Head Unit); release builds
+        // accept only Android Auto / Automotive hosts signed by Google.
+        return if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        } else {
+            HostValidator.Builder(applicationContext)
+                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                .build()
+        }
     }
 
-    override fun onCreateSession(): Session {
-        return DriveCarSession()
-    }
+    override fun onCreateSession(): Session = DriveCarSession()
 }
 
 class DriveCarSession : Session() {
-    override fun onCreateScreen(intent: Intent): Screen {
-        return DriveCarScreen(carContext)
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { CarConnectionMonitor.carScreenActive = true }
+            override fun onStop(owner: LifecycleOwner) { CarConnectionMonitor.carScreenActive = false }
+            override fun onCreate(owner: LifecycleOwner) {
+                CarConnectionMonitor.carScreenActive = true
+                // A live car session means Android Auto is connected; this is the most reliable
+                // trigger because the host is bound to us (we're allowed to start the service).
+                CarConnectionMonitor.start(carContext)
+                CarConnectionMonitor.onCarScreenOpened(carContext)
+            }
+        })
     }
+
+    override fun onCreateScreen(intent: Intent): Screen = DriveCarScreen(carContext)
 }
 
 class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
     init {
         lifecycleScope.launch {
-            DriveTrackingService.liveData.collect {
-                invalidate()
-            }
+            // Hosts throttle template updates; refresh at most once every 2 s.
+            combine(
+                DriveTrackingService.liveData,
+                DriveTrackingService.isTracking,
+                DriveTrackingService.isPaused,
+                DriveTrackingService.stopPrompt
+            ) { a, b, c, d -> listOf(a, b, c, d) }
+                .sample(2_000L)
+                .collect { invalidate() }
         }
-        lifecycleScope.launch {
-            DriveTrackingService.isTracking.collect {
-                invalidate()
-            }
-        }
+    }
+
+    private fun icon(res: Int, tint: CarColor? = null): CarIcon =
+        CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithResource(carContext, res))
+            .apply { if (tint != null) setTint(tint) }.build()
+
+    private fun row(title: CharSequence, text: CharSequence, res: Int, tint: CarColor) =
+        Row.Builder().setTitle(title).addText(text).setImage(icon(res, tint), Row.IMAGE_TYPE_ICON).build()
+
+    private fun scoreColor(score: Int) = when {
+        score >= 85 -> CarColor.GREEN
+        score >= 70 -> CarColor.YELLOW
+        else -> CarColor.RED
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val m = ms / 60_000
+        return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
     }
 
     override fun onGetTemplate(): Template {
         val isTracking = DriveTrackingService.isTracking.value
+        val isPaused = DriveTrackingService.isPaused.value
         val data = DriveTrackingService.liveData.value
+        val pane = Pane.Builder()
+        val supportsImage = carContext.carAppApiLevel >= androidx.car.app.versioning.CarAppApiLevels.LEVEL_4
 
-        val row = Row.Builder()
-            .setTitle(if (isTracking) "Live Speed: ${data.speedKmh.toInt()} km/h" else "DriveTracker Idle")
-            .addText(if (isTracking) "Avg: ${data.avgSpeedKmh.toInt()} km/h | Dist: ${"%.1f".format(data.distanceKm)} km" else "Open the app on your phone to start.")
-            .build()
+        if (!DriveTrackingService.hasLocationPermission(carContext)) {
+            pane.addRow(row("Location permission needed",
+                "Open DriveTracker on your phone (when parked) to allow location.",
+                R.drawable.ic_car_warning, CarColor.YELLOW))
+            return PaneTemplate.Builder(pane.build()).setTitle("DriveTracker").setHeaderAction(Action.APP_ICON).build()
+        }
 
-        val pane = Pane.Builder().addRow(row).build()
+        val mode = when {
+            !isTracking -> CarDashboardRenderer.Mode.IDLE
+            isPaused -> CarDashboardRenderer.Mode.PAUSED
+            else -> CarDashboardRenderer.Mode.RECORDING
+        }
+        if (supportsImage) {
+            val caption = when (mode) {
+                CarDashboardRenderer.Mode.RECORDING -> "● Recording"
+                CarDashboardRenderer.Mode.PAUSED -> "Paused"
+                CarDashboardRenderer.Mode.IDLE -> "Ready"
+            }
+            pane.setImage(
+                CarIcon.Builder(androidx.core.graphics.drawable.IconCompat.createWithBitmap(
+                    CarDashboardRenderer.render(data.speedKmh, mode, caption)
+                )).build()
+            )
+        }
 
-        return PaneTemplate.Builder(pane)
-            .setTitle("DriveTracker Dashboard")
+        // Controls live in the header action strip (compact icon buttons, top-right) instead of
+        // Pane actions, which hosts render as huge full-width buttons.
+        val strip = ActionStrip.Builder()
+        if (isTracking) {
+            val events = data.brakeEvents + data.sharpTurns + data.hardAccels
+            pane.addRow(row(
+                "${"%.1f".format(data.distanceKm)} km  ·  ${formatDuration(data.durationMs)}",
+                "Avg ${data.avgSpeedKmh.toInt()} km/h  ·  ${data.stopsCount} stops" +
+                    if (!supportsImage) "  ·  now ${data.speedKmh.toInt()} km/h" else "",
+                R.drawable.ic_car_route, CarColor.BLUE
+            ))
+            pane.addRow(row(
+                if (events == 0) "No harsh events" else "$events harsh event${if (events == 1) "" else "s"}",
+                "${data.brakeEvents} brakes · ${data.sharpTurns} turns · ${data.hardAccels} launches",
+                R.drawable.ic_car_warning, if (events == 0) CarColor.GREEN else CarColor.YELLOW
+            ))
+            // Shield tint carries the grade (colour spans aren't allowed in pane rows).
+            val sc = scoreColor(data.safetyScore)
+            pane.addRow(row(
+                "Safety score  ${data.safetyScore}/100",
+                when {
+                    data.safetyScore >= 85 -> "Smooth driving — keep it up"
+                    data.safetyScore >= 70 -> "A few harsh moments"
+                    else -> "Ease off the brakes and corners"
+                },
+                R.drawable.ic_car_shield, sc
+            ))
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(icon(
+                        if (isPaused) R.drawable.ic_car_play else R.drawable.ic_car_pause,
+                        if (isPaused) CarColor.GREEN else null
+                    ))
+                    .setOnClickListener {
+                        if (isPaused) DriveTrackingService.resume(carContext) else DriveTrackingService.pause(carContext)
+                    }.build()
+            )
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(icon(R.drawable.ic_car_stop, CarColor.RED))
+                    .setTitle("Stop")
+                    .setOnClickListener { DriveTrackingService.stop(carContext) }
+                    .build()
+            )
+        } else {
+            val auto = CarConnectionMonitor.isAutoStartEnabled(carContext)
+            pane.addRow(row(
+                "Ready to record",
+                if (auto) "Auto-start is on — trips begin when Android Auto connects"
+                else "Tap Start trip to record this drive",
+                R.drawable.ic_car_route, CarColor.BLUE
+            ))
+            pane.addRow(row(
+                "Drive smoothly",
+                "Hard brakes, sharp turns and launches lower your score",
+                R.drawable.ic_car_shield, CarColor.GREEN
+            ))
+            strip.addAction(
+                Action.Builder()
+                    .setIcon(icon(R.drawable.ic_car_play, CarColor.GREEN))
+                    .setTitle("Start")
+                    .setOnClickListener { DriveTrackingService.start(carContext, auto = false) }
+                    .build()
+            )
+        }
+
+        val title = when (mode) {
+            CarDashboardRenderer.Mode.RECORDING -> "DriveTracker  ·  Recording"
+            CarDashboardRenderer.Mode.PAUSED -> "DriveTracker  ·  Paused"
+            CarDashboardRenderer.Mode.IDLE -> "DriveTracker"
+        }
+        return PaneTemplate.Builder(pane.build())
+            .setTitle(title)
             .setHeaderAction(Action.APP_ICON)
+            .setActionStrip(strip.build())
             .build()
     }
 }

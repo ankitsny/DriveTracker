@@ -33,6 +33,19 @@ android {
     }
 
     buildTypes {
+        debug {
+            // `./gradlew assembleDebug -PsideBySide` installs next to the real app (separate
+            // data, safe for testing on a phone that has real trips).
+            if (project.hasProperty("sideBySide")) {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+            }
+            // When the release key is available locally, sign debug builds with it too, so a
+            // debug build and the GitHub releases can update each other without an uninstall.
+            if (System.getenv("KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -99,4 +112,6 @@ dependencies {
     implementation("androidx.car.app:app:1.4.0")
 
     debugImplementation(libs.androidx.ui.tooling)
+
+    testImplementation("junit:junit:4.13.2")
 }

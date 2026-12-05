@@ -10,6 +10,9 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,8 +112,8 @@ class TripDetailViewModel @Inject constructor(
             maxDecelerationMs2 = pts.maxOf { it.linAccel },
             peakGForce       = pts.maxOf { it.gForce },
             brakeEvents      = pts.count { it.isHardBrake },
-            leftTurns        = pts.count { it.isSharpTurn } / 2,
-            rightTurns       = pts.count { it.isSharpTurn } - (pts.count { it.isSharpTurn } / 2),
+            sharpTurns       = pts.count { it.isSharpTurn },
+            hardAccelEvents  = pts.count { it.isHardAccel },
             safetyScore      = run {
                 val brakes = pts.count { it.isHardBrake }
                 val peakG  = pts.maxOf { it.gForce }
@@ -214,6 +217,15 @@ fun TripDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
+                    DetailStat("Hard Brakes", "${s.brakeEvents}")
+                    DetailStat("Sharp Turns", "${s.sharpTurns}")
+                    DetailStat("Hard Accels", "${s.hardAccelEvents}")
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     DetailStat("Max Accel", "${"%.1f".format(s.maxAccelerationMs2)} m/s²")
                     DetailStat("Max Decel", "${"%.1f".format(s.maxDecelerationMs2)} m/s²")
                     DetailStat("Peak G", "${"%.2f".format(s.peakGForce)} G")
@@ -234,61 +246,12 @@ fun TripDetailScreen(
                 Spacer(modifier = Modifier.height(40.dp))
 
                 // Map visualization
-                val mapPoints = points.filter { it.latitude != 0.0 && it.longitude != 0.0 }
+                val mapPoints = remember(points) { points.filter { it.latitude != 0.0 && it.longitude != 0.0 } }
                 if (mapPoints.isNotEmpty()) {
                     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
                         Text("Route Map", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(16.dp))
-                        AndroidView(
-                            factory = { context ->
-                                MapView(context).apply {
-                                    setMultiTouchControls(true)
-                                }
-                            },
-                            update = { view ->
-                                view.overlays.clear()
-                                val polyline = Polyline()
-                                val geoPoints = mapPoints.map { GeoPoint(it.latitude, it.longitude) }
-                                polyline.setPoints(geoPoints)
-                                polyline.color = android.graphics.Color.parseColor("#0A84FF")
-                                polyline.width = 12f
-                                view.overlays.add(polyline)
-                                
-                                val startMarker = Marker(view).apply {
-                                    position = geoPoints.first()
-                                    title = "Start"
-                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                                }
-                                view.overlays.add(startMarker)
-                                
-                                val endMarker = Marker(view).apply {
-                                    position = geoPoints.last()
-                                    title = "End"
-                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                                }
-                                view.overlays.add(endMarker)
-
-                                mapPoints.filter { it.isHardBrake }.forEach { p ->
-                                    val m = Marker(view).apply {
-                                        position = GeoPoint(p.latitude, p.longitude)
-                                        title = "Hard Brake"
-                                    }
-                                    view.overlays.add(m)
-                                }
-                                mapPoints.filter { it.isSharpTurn }.forEach { p ->
-                                    val m = Marker(view).apply {
-                                        position = GeoPoint(p.latitude, p.longitude)
-                                        title = "Sharp Turn"
-                                    }
-                                    view.overlays.add(m)
-                                }
-
-                                view.controller.setZoom(15.0)
-                                view.controller.setCenter(geoPoints.first())
-                                view.invalidate()
-                            },
-                            modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(16.dp))
-                        )
+                        RouteMap(mapPoints)
                         Spacer(modifier = Modifier.height(32.dp))
                     }
                 }
@@ -302,16 +265,25 @@ fun TripDetailScreen(
                     
                     Spacer(modifier = Modifier.height(32.dp))
                     
-                    Text("Acceleration (G-Force)", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Horizontal G-Force", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Braking, accelerating and cornering forces (gravity removed)", color = TextSecondary, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(16.dp))
                     val forces = points.map { Pair(it.timestamp, it.gForce) }
-                    AdvancedLineChart(data = forces, color = Color(0xFFFF3B30), modifier = Modifier.fillMaxWidth().height(200.dp))
+                    AdvancedLineChart(
+                        data = forces, color = Color(0xFFFF3B30),
+                        modifier = Modifier.fillMaxWidth().height(200.dp),
+                        unit = "g", minRange = 0.3f
+                    )
                     Spacer(modifier = Modifier.height(32.dp))
                     
                     Text("Elevation (meters)", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(16.dp))
                     val elevations = points.map { Pair(it.timestamp, it.altitude.toFloat()) }
-                    AdvancedLineChart(data = elevations, color = Color(0xFFFF9500), modifier = Modifier.fillMaxWidth().height(200.dp))
+                    AdvancedLineChart(
+                        data = elevations, color = Color(0xFFFF9500),
+                        modifier = Modifier.fillMaxWidth().height(200.dp),
+                        minRange = 10f, floorAtZero = false
+                    )
                 }
                 
                 Spacer(modifier = Modifier.height(32.dp))
@@ -337,7 +309,14 @@ fun DetailStat(label: String, value: String) {
 }
 
 @Composable
-fun AdvancedLineChart(data: List<Pair<Long, Float>>, color: Color, modifier: Modifier) {
+fun AdvancedLineChart(
+    data: List<Pair<Long, Float>>,
+    color: Color,
+    modifier: Modifier,
+    unit: String = "",
+    minRange: Float = 1f,
+    floorAtZero: Boolean = true
+) {
     if (data.isEmpty()) {
         Box(modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -350,14 +329,37 @@ fun AdvancedLineChart(data: List<Pair<Long, Float>>, color: Color, modifier: Mod
     }
 
     // Downsample to max 120 points to keep Path complexity manageable
-    val chartData = if (data.size > 120) {
-        val step = data.size / 100
-        data.filterIndexed { index, _ -> index % step == 0 || index == data.lastIndex }
+    val chartData = if (data.size > 150) {
+        // Keep each bucket's extreme value so short peaks (hard brakes, top speed) survive.
+        val bucket = (data.size + 119) / 120
+        data.chunked(bucket).map { chunk -> chunk.maxBy { kotlin.math.abs(it.second) } }
     } else data
 
     val textMeasurer = rememberTextMeasurer()
-    val maxVal = chartData.maxOfOrNull { it.second }?.let { if (it == 0f) 1f else it * 1.1f } ?: 1f
-    val minVal = chartData.minOfOrNull { it.second }?.let { if (it > 0f) 0f else it * 1.1f } ?: 0f
+    // Y-range: always readable. Elevation (floorAtZero=false) zooms to its own min/max; a
+    // flat series still gets a usable span (minRange) instead of collapsing.
+    val dataMax = chartData.maxOf { it.second }
+    val dataMin = chartData.minOf { it.second }
+    var minVal = if (floorAtZero) minOf(0f, dataMin) else dataMin
+    var maxVal = dataMax
+    if (maxVal - minVal < minRange) {
+        if (floorAtZero) maxVal = minVal + minRange
+        else { val mid = (maxVal + minVal) / 2f; minVal = mid - minRange / 2f; maxVal = mid + minRange / 2f }
+    }
+    // Snap to "nice" round ticks (0.1 / 0.2 / 0.25 / 0.5 / 1 / 2 / 5 × 10ⁿ) so every gridline
+    // label is exact and evenly spaced (e.g. 0.0 0.1 0.2 0.3 0.4 g, never 0.26 → "0.3").
+    // ~5 gridlines, top tick just above the data (0.41 g peak → 0.0–0.5 g, not 0.0–0.8 g).
+    val step = niceStep((maxVal - minVal) / 5f)
+    minVal = kotlin.math.floor(minVal / step + 1e-4f) * step
+    maxVal = kotlin.math.ceil((maxVal + (maxVal - minVal) * 0.02f) / step - 1e-4f) * step
+    if (maxVal - minVal < step * 2) maxVal = minVal + step * 2
+    val decimals = when {
+        step >= 1f    -> 0
+        step >= 0.1f  -> if (kotlin.math.abs(step * 10f - kotlin.math.round(step * 10f)) < 1e-3f) 1 else 2
+        else          -> 2
+    }
+    fun formatY(v: Float): String =
+        (if (decimals == 0) "${kotlin.math.round(v).toInt()}" else "%.${decimals}f".format(v)) + unit
     val minTime = chartData.first().first
     val maxTime = chartData.last().first
     val totalDurationMs = (maxTime - minTime).coerceAtLeast(1L)
@@ -393,7 +395,7 @@ fun AdvancedLineChart(data: List<Pair<Long, Float>>, color: Color, modifier: Mod
                 height - ((value - minVal) / range) * height
 
             // --- Horizontal grid lines (4 levels) ---
-            val numHLines = 4
+            val numHLines = kotlin.math.round((maxVal - minVal) / step).toInt().coerceAtLeast(1)
             for (i in 0..numHLines) {
                 val fraction = i.toFloat() / numHLines
                 val y = fraction * height
@@ -407,10 +409,10 @@ fun AdvancedLineChart(data: List<Pair<Long, Float>>, color: Color, modifier: Mod
                 )
                 // Y-axis value label
                 val yVal = maxVal - fraction * range
-                if (i < numHLines) {
+                run {
                     drawText(
                         textMeasurer = textMeasurer,
-                        text = "${yVal.toInt()}",
+                        text = formatY(yVal),
                         style = textStyle,
                         topLeft = androidx.compose.ui.geometry.Offset(0f, y - 7.dp.toPx())
                     )
@@ -498,6 +500,127 @@ fun AdvancedLineChart(data: List<Pair<Long, Float>>, color: Color, modifier: Mod
 
         } catch (e: Exception) {
             // Silently catch layout/hardware exceptions
+        }
+    }
+}
+
+/** Rounds a raw tick step up to 1, 2, 2.5 or 5 × 10ⁿ. */
+private fun niceStep(raw: Float): Float {
+    if (raw <= 0f || raw.isNaN()) return 1f
+    val exp = kotlin.math.floor(kotlin.math.log10(raw.toDouble()))
+    val base = Math.pow(10.0, exp).toFloat()
+    val f = raw / base
+    val nice = when {
+        f <= 1f   -> 1f
+        f <= 2f   -> 2f
+        f <= 2.5f -> 2.5f
+        f <= 5f   -> 5f
+        else      -> 10f
+    }
+    return nice * base
+}
+
+/** Marker categories shown on the route map, each individually toggleable. */
+private enum class MarkerKind(val label: String, val color: Color, val matches: (DriveDataPoint) -> Boolean) {
+    START_END("Start / End", Color(0xFF34C759), { false }),
+    HARD_BRAKE("Hard brakes", Color(0xFFFF3B30), { it.isHardBrake }),
+    SHARP_TURN("Sharp turns", Color(0xFFFF9500), { it.isSharpTurn }),
+    HARD_ACCEL("Hard accels", Color(0xFFBF5AF2), { it.isHardAccel }),
+}
+
+@Composable
+private fun RouteMap(mapPoints: List<DriveDataPoint>) {
+    var showMarkers by rememberSaveable { mutableStateOf(true) }
+    var hidden by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    val counts = remember(mapPoints) {
+        MarkerKind.entries.associateWith { k ->
+            if (k == MarkerKind.START_END) 2 else mapPoints.count(k.matches)
+        }
+    }
+    val geoPoints = remember(mapPoints) { mapPoints.map { GeoPoint(it.latitude, it.longitude) } }
+    var fitted by remember(mapPoints) { mutableStateOf(false) }
+
+    AndroidView(
+        factory = { context -> MapView(context).apply { setMultiTouchControls(true) } },
+        update = { view ->
+            view.overlays.clear()
+            view.overlays.add(Polyline().apply {
+                setPoints(geoPoints)
+                outlinePaint.color = android.graphics.Color.parseColor("#0A84FF")
+                outlinePaint.strokeWidth = 12f
+            })
+
+            fun pin(pos: GeoPoint, label: String, info: String?, tint: Color) = Marker(view).apply {
+                position = pos
+                title = label
+                snippet = info
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                icon = androidx.core.content.ContextCompat
+                    .getDrawable(view.context, org.osmdroid.library.R.drawable.marker_default)
+                    ?.mutate()?.apply { setTint(tint.toArgb()) }
+            }
+
+            if (showMarkers) {
+                MarkerKind.entries.filter { it.name !in hidden }.forEach { kind ->
+                    if (kind == MarkerKind.START_END) {
+                        view.overlays.add(pin(geoPoints.first(), "Start", null, kind.color))
+                        view.overlays.add(pin(geoPoints.last(), "End", null, Color(0xFF8E8E93)))
+                    } else {
+                        mapPoints.filter(kind.matches).forEach { p ->
+                            view.overlays.add(pin(
+                                GeoPoint(p.latitude, p.longitude), kind.label.removeSuffix("s"),
+                                "${p.speedKmh.toInt()} km/h  •  ${"%.2f".format(p.gForce)} g", kind.color
+                            ))
+                        }
+                    }
+                }
+            }
+
+            // Fit the whole route once; later updates (toggling markers) keep the user's zoom.
+            if (!fitted) {
+                fitted = true
+                view.controller.setZoom(15.0)
+                view.controller.setCenter(geoPoints.first())
+                if (geoPoints.size > 1) {
+                    val box = org.osmdroid.util.BoundingBox.fromGeoPointsSafe(geoPoints)
+                    view.post { view.zoomToBoundingBox(box, false, 48) }
+                }
+            }
+            view.invalidate()
+        },
+        modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(16.dp))
+    )
+
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("Show markers", color = TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Switch(checked = showMarkers, onCheckedChange = { showMarkers = it })
+    }
+    if (showMarkers) {
+        MarkerKind.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth()) {
+                pair.forEach { kind ->
+                    val on = kind.name !in hidden
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f).toggleable(
+                            value = on,
+                            role = androidx.compose.ui.semantics.Role.Checkbox,
+                            onValueChange = { v -> hidden = if (v) hidden - kind.name else hidden + kind.name }
+                        )
+                    ) {
+                        Checkbox(
+                            checked = on,
+                            onCheckedChange = null,
+                            colors = CheckboxDefaults.colors(checkedColor = kind.color)
+                        )
+                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(kind.color))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${kind.label} (${counts[kind]})", color = TextSecondary, fontSize = 13.sp)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

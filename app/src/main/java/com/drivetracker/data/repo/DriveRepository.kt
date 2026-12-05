@@ -26,6 +26,8 @@ class DriveRepository @Inject constructor(
                 totalRightTurns = agg.totalRightTurns,
                 totalBrakeEvents = agg.totalBrakeEvents,
                 totalLaneChanges = agg.totalLaneChanges,
+                totalSharpTurns = agg.totalSharpTurns,
+                totalHardAccels = agg.totalHardAccels,
                 maxDecelerationMs2 = agg.maxDecelerationMs2,
                 maxAccelerationMs2 = agg.maxAccelerationMs2,
                 peakGForce = agg.peakGForce,

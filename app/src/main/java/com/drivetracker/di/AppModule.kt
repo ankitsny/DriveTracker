@@ -22,7 +22,11 @@ object AppModule {
             context,
             DriveDatabase::class.java,
             DriveDatabase.DATABASE_NAME
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(DriveDatabase.MIGRATION_5_6)
+            // Only schemas older than v5 (pre-release builds) may be wiped. Never v5+.
+            .fallbackToDestructiveMigrationFrom(1, 2, 3, 4)
+            .build()
     }
 
     @Provides

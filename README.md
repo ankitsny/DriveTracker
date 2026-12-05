@@ -18,9 +18,15 @@
 - **Stop detection** — automatically counts stops and measures idle time
 
 ### Telemetry & Maneuver Detection
-- **Hard brake events** — detected when deceleration exceeds 6 m/s² (~0.6G) while slowing; shown live and pinned on the route map
-- **Sharp turns** — gyroscope-based left/right turn detection (counted separately)
-- **Peak G-force** — highest lateral/total force recorded across the trip
+Detection lives in `sensors/DrivingEventDetector.kt` (pure Kotlin, unit-tested). It works in any phone
+orientation: gravity is tracked and removed, and turn rate is measured about the gravity axis.
+
+- **Hard brakes** — GPS speed falling ≥ 2.7 m/s² **and** the accelerometer seeing ≥ 0.35 g held for ≥ 400 ms, above 15 km/h. One event per stop.
+- **Hard accelerations** — GPS speed rising ≥ 2.5 m/s² with ≥ 0.3 g sustained.
+- **Turns** — a heading change of ≥ 50° counts as a left/right turn (lane changes and road curves are ignored).
+- **Sharp turns** — lateral force ≥ 0.4 g held for ≥ 600 ms at ≥ 20 km/h. Each corner counts once.
+- **Ignored**: potholes and bumps (too short), handling the phone (detected from off-axis rotation), stationary jolts.
+- **Peak G-force** — highest *horizontal* (gravity-removed) force across the trip
 - **0–100 km/h sprint timer** — best time from standstill to 100 km/h
 - **Top speed & top corner speed** — highest speed and highest speed recorded mid-corner
 
@@ -30,9 +36,11 @@ Each trip is graded **A–F** based on driving behaviour:
 | Factor | Penalty |
 |--------|---------|
 | Each hard brake | −5 pts (max −25) |
-| Peak G > 0.7G | −5 pts |
-| Peak G > 0.9G | −12 pts |
-| Peak G > 1.2G | −20 pts |
+| Each sharp turn | −4 pts (max −20) |
+| Each hard acceleration | −3 pts (max −15) |
+| Peak horizontal G > 0.45g | −3 pts |
+| Peak horizontal G > 0.6g | −8 pts |
+| Peak horizontal G > 0.8g | −15 pts |
 
 A smooth, everyday drive comfortably scores an **A (90+)**.
 
@@ -42,8 +50,66 @@ A smooth, everyday drive comfortably scores an **A (90+)**.
 - Three **time-series charts** (Speed, G-Force, Elevation) with actual clock time on the X-axis
 
 ### Android Auto
-- Native **Car App Library** UI displayed on the car's head unit
-- Shows live speed, average speed, and total distance — optimised for in-car use
+On the car screen DriveTracker shows a live **speed gauge**, the trip (distance, duration, average
+speed, stops), harsh events and the safety score. **Pause / Resume** and **Stop** are compact buttons
+in the top-right corner. Trips start, resume and stop by themselves (below), so you rarely need them.
+
+#### Enable DriveTracker in Android Auto (one-time)
+Android Auto hides apps that weren't installed from the Play Store. DriveTracker is installed from
+GitHub, so turn on *Unknown sources* once:
+
+1. Open the **Android Auto** settings on your phone
+   (Settings → Connected devices → Connection preferences → Android Auto, or the Android Auto app).
+2. Scroll to the bottom and tap **Version** about 10 times until *"Developer settings enabled"* appears. Confirm with OK.
+3. Tap **⋮** (top right) → **Developer settings** → turn on **Unknown sources**.
+4. Connect to the car (or unplug and reconnect). DriveTracker shows up in the Android Auto
+   app grid (⠿ icon). To pin it to the dock: phone → Android Auto settings → **Customise launcher**.
+
+> Didn't appear? Force-stop Android Auto (phone Settings → Apps → Android Auto → Force stop) and reconnect.
+
+#### Use it
+1. **Once, on the phone:** open DriveTracker and allow location and notifications.
+2. **Hands-free start (recommended):** on the home screen, turn on **Auto-start with Android Auto**, then tap
+   the two buttons it shows:
+   - **Location → "Allow all the time"**
+   - **Battery → "Unrestricted"**
+
+   Android 14 only lets an app start GPS tracking with nothing on screen when both are set.
+   Without them, a one-tap **Start trip** prompt appears on the car screen and the phone instead.
+3. **Drive.** What happens automatically:
+
+   | Event | No trip | Trip paused | Trip running |
+   |---|---|---|---|
+   | Android Auto **connects** | **start** a trip | **resume** it | nothing |
+   | Android Auto **disconnects** | — | ask | ask *"Stop & save / Keep tracking"* |
+
+   Trips are never stopped silently. The stop question appears as a notification and, if the app is open, as a dialog.
+4. **After the drive:** History → tap a trip for the route map, the speed, G-force and elevation charts, and the events.
+   On the map, **Show markers** hides all pins, and the checkboxes hide pin types one by one
+   (start/end, hard brakes, sharp turns, hard accelerations).
+
+Opening DriveTracker on the car screen always starts or resumes tracking, even without the hands-free permissions.
+
+#### Testing Android Auto without a car
+
+**1. Logic only (any phone or emulator, debug build):** simulate connect and disconnect:
+```bash
+adb shell am broadcast -p com.drivetracker -a com.drivetracker.debug.CAR --ez connected true   # plug in
+adb shell am broadcast -p com.drivetracker -a com.drivetracker.debug.CAR --ez connected false  # unplug
+```
+
+**2. Real Android Auto on your desk (Desktop Head Unit):**
+1. `sdkmanager "extras;google;auto"` installs the DHU into `$ANDROID_HOME/extras/google/auto/`.
+2. On the phone, open **Android Auto settings** and tap **Version** 10× to enable developer mode. Then use ⋮ → **Developer settings**:
+   - enable **Unknown sources**. *Sideloaded apps (GitHub APKs) are hidden from Android Auto without this.*
+   - ⋮ → **Start head unit server**
+3. `adb forward tcp:5277 tcp:5277 && $ANDROID_HOME/extras/google/auto/desktop-head-unit`
+4. A car screen opens on your Mac. DriveTracker appears in the launcher, and connecting fires the auto-start exactly as in a car.
+
+**Test without touching your real trips:** `./gradlew assembleDebug -PsideBySide` builds `com.drivetracker.dev`,
+which installs next to the real app with its own data.
+
+The DHU takes commands on stdin, which is handy for scripting: `tap x y`, `dpad down`, `keycode home`, `screenshot file.png`.
 
 ### Privacy First
 All data is stored locally in a **Room database** on the device. No cloud accounts, no API keys, no analytics.
@@ -136,6 +202,9 @@ make help       # list all targets
 | `FOREGROUND_SERVICE` | Background trip tracking |
 | `FOREGROUND_SERVICE_LOCATION` | Android 14+ foreground location |
 | `POST_NOTIFICATIONS` | Persistent tracking notification |
+| `ACCESS_BACKGROUND_LOCATION` | *Optional.* Hands-free Android Auto auto-start |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | *Optional.* Hands-free Android Auto auto-start |
+| `RECEIVE_BOOT_COMPLETED` | Re-arm the Android Auto listener after reboot |
 
 ---
 
@@ -151,7 +220,22 @@ Every push and pull request to `main` runs a full build via **GitHub Actions**:
 
 ### Release Workflow
 
-Push a version tag — no secrets or setup required:
+#### Release signing (one-time setup — required)
+
+Android only installs an update over an existing app when **both are signed with the same key**.
+Without a fixed key every release would need an uninstall, which deletes all trips. Create a key once
+and keep a backup of it:
+
+```bash
+keytool -genkeypair -v -keystore drivetracker-release.jks -alias drivetracker \
+  -keyalg RSA -keysize 4096 -validity 36500
+base64 -i drivetracker-release.jks | pbcopy   # paste as the KEYSTORE_BASE64 secret
+```
+Add repo secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`drivetracker`) and `KEY_PASSWORD`.
+The release workflow refuses to publish without them. Exporting the same `KEYSTORE_PATH` / passwords
+locally signs debug builds with this key too, so they update in place as well.
+
+Then push a version tag:
 
 ```bash
 git tag v1.2.3
@@ -160,7 +244,7 @@ git push origin v1.2.3
 
 The workflow (`.github/workflows/release.yml`) will:
 1. Derive `versionCode` / `versionName` from the tag (`v1.2.3` → code `10203`, name `1.2.3`)
-2. Build a release APK signed with the debug keystore (fine for GitHub sideloading)
+2. Build a release APK signed with your release key
 3. Create a **GitHub Release** with auto-generated notes and the APK attached as `DriveTracker-v1.2.3.apk`
 4. Mark as pre-release automatically if the tag contains `-` (e.g. `v1.0.0-beta`)
 

@@ -1,5 +1,6 @@
 package com.drivetracker.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -24,6 +25,10 @@ data class DriveSession(
     val best0to100Ms: Long = 0L,
     val safetyScore: Int = 100,
     val tripName: String = "",
+    @ColumnInfo(defaultValue = "0") val sharpTurns: Int = 0,
+    @ColumnInfo(defaultValue = "0") val hardAccelEvents: Int = 0,
+    /** 1 when the trip was started automatically by an Android Auto connection. */
+    @ColumnInfo(defaultValue = "0") val autoStarted: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -48,7 +53,8 @@ data class DriveDataPoint(
     val longitude: Double = 0.0,
     val altitude: Double = 0.0,
     val isHardBrake: Boolean = false,
-    val isSharpTurn: Boolean = false
+    val isSharpTurn: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isHardAccel: Boolean = false
 )
 
 data class DriveStats(
@@ -62,6 +68,8 @@ data class DriveStats(
     val totalRightTurns: Int = 0,
     val totalBrakeEvents: Int = 0,
     val totalLaneChanges: Int = 0,
+    val totalSharpTurns: Int = 0,
+    val totalHardAccels: Int = 0,
     val maxDecelerationMs2: Float = 0f,
     val maxAccelerationMs2: Float = 0f,
     val peakGForce: Float = 0f,
@@ -104,6 +112,8 @@ data class LiveDriveData(
     val leftTurns: Int = 0,
     val rightTurns: Int = 0,
     val brakeEvents: Int = 0,
+    val sharpTurns: Int = 0,
+    val hardAccels: Int = 0,
     val maxAccelMs2: Float = 0f,
     val maxDecelMs2: Float = 0f,
     val peakGForce: Float = 0f,
