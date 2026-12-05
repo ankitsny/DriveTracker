@@ -169,6 +169,12 @@ fun OngoingTripScreen(
                 LiveStat("Hard Brakes", "${liveData.brakeEvents}")
                 LiveStat("Top Corner", "${liveData.topCornerSpeedKmh.toInt()} km/h")
             }
+            Spacer(Modifier.height(12.dp))
+            LiveStatRow {
+                LiveStat("Sharp Turns", "${liveData.sharpTurns}")
+                LiveStat("Hard Accels", "${liveData.hardAccels}")
+                LiveStat("Stops", "${liveData.stopsCount}")
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

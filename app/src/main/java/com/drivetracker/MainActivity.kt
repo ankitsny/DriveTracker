@@ -1,13 +1,8 @@
 package com.drivetracker
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,63 +32,41 @@ import org.osmdroid.config.Configuration
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private var trackingService by mutableStateOf<DriveTrackingService?>(null)
-    private var serviceBound = false
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            val localBinder = binder as DriveTrackingService.LocalBinder
-            trackingService = localBinder.getService()
-            serviceBound = true
-        }
-        override fun onServiceDisconnected(name: ComponentName) {
-            trackingService = null
-            serviceBound = false
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Configuration.getInstance().userAgentValue = packageName
         enableEdgeToEdge()
-        // Bind to service for its entire lifetime — not just when visible
-        val intent = Intent(this, DriveTrackingService::class.java)
-        bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
         setContent {
             DriveTrackerTheme {
                 val liveData by DriveTrackingService.liveData.collectAsState()
                 val isTracking by DriveTrackingService.isTracking.collectAsState()
+                val stopPrompt by DriveTrackingService.stopPrompt.collectAsState()
+                val ctx = this@MainActivity
 
                 DriveTrackerApp(
                     isTracking = isTracking,
                     liveData = liveData,
-                    onStartTracking = { startTracking() },
-                    onStopTracking = { stopTracking() },
-                    onPauseTracking = { trackingService?.pauseTracking() },
-                    onResumeTracking = { trackingService?.resumeTracking() }
+                    onStartTracking = { DriveTrackingService.start(ctx) },
+                    onStopTracking = { DriveTrackingService.stop(ctx) },
+                    onPauseTracking = { DriveTrackingService.pause(ctx) },
+                    onResumeTracking = { DriveTrackingService.resume(ctx) }
                 )
+
+                if (stopPrompt && isTracking) {
+                    AlertDialog(
+                        onDismissRequest = { DriveTrackingService.keepTracking(ctx) },
+                        title = { Text("Android Auto disconnected") },
+                        text = { Text("Stop and save this trip? (${"%.1f".format(liveData.distanceKm)} km so far)") },
+                        confirmButton = {
+                            TextButton(onClick = { DriveTrackingService.stop(ctx) }) { Text("Stop & save") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { DriveTrackingService.keepTracking(ctx) }) { Text("Keep tracking") }
+                        }
+                    )
+                }
             }
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (serviceBound) {
-            unbindService(serviceConnection)
-            serviceBound = false
-        }
-    }
-
-    private fun startTracking() {
-        val intent = Intent(this, DriveTrackingService::class.java)
-        startForegroundService(intent)
-        trackingService?.startTracking()
-    }
-
-    private fun stopTracking() {
-        trackingService?.stopTrackingAndSave()
-        val intent = Intent(this, DriveTrackingService::class.java)
-        stopService(intent)
     }
 }
 
@@ -141,8 +114,12 @@ fun DriveTrackerApp(
                             },
                             onResumeTrip = {
                                 navController.navigate("ongoing")
-                            }
+                            },
+                            onOpenTpms = { navController.navigate("tpms") }
                         )
+                    }
+                    composable("tpms") {
+                        com.drivetracker.tpms.TpmsScreen(onBack = { navController.popBackStack() })
                     }
                     composable("history") {
                         HistoryScreen(

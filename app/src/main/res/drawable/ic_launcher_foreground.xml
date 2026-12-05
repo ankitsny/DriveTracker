@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speedometer mark: gauge arc, needle and hub, centred in the 66dp adaptive safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- track -->
+    <path android:strokeColor="#33FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M33.8,70.2 A24,24 0 1,1 74.2,70.2" />
+    <!-- filled arc -->
+    <path android:strokeColor="#5AD8CC" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M33.8,70.2 A24,24 0 0,1 62.2,32.7" />
+    <!-- needle -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:strokeLineCap="round"
+        android:pathData="M54,56 L66,40" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,56m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <!-- route dot -->
+    <path android:fillColor="#FF9F0A"
+        android:pathData="M54,74m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+</vector>

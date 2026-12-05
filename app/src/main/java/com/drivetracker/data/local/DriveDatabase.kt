@@ -33,6 +33,8 @@ interface DriveSessionDao {
             COALESCE(SUM(rightTurns), 0) as totalRightTurns,
             COALESCE(SUM(brakeEvents), 0) as totalBrakeEvents,
             COALESCE(SUM(laneChanges), 0) as totalLaneChanges,
+            COALESCE(SUM(sharpTurns), 0) as totalSharpTurns,
+            COALESCE(SUM(hardAccelEvents), 0) as totalHardAccels,
             COALESCE(MAX(maxDecelerationMs2), 0) as maxDecelerationMs2,
             COALESCE(MAX(maxAccelerationMs2), 0) as maxAccelerationMs2,
             COALESCE(MAX(peakGForce), 0) as peakGForce,
@@ -66,6 +68,8 @@ data class AggregatedStats(
     val totalRightTurns: Int,
     val totalBrakeEvents: Int,
     val totalLaneChanges: Int,
+    val totalSharpTurns: Int = 0,
+    val totalHardAccels: Int = 0,
     val maxDecelerationMs2: Float,
     val maxAccelerationMs2: Float,
     val peakGForce: Float,
@@ -75,7 +79,7 @@ data class AggregatedStats(
 
 @Database(
     entities = [DriveSession::class, DriveDataPoint::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class DriveDatabase : RoomDatabase() {
@@ -83,5 +87,15 @@ abstract class DriveDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "drive_tracker_db"
+
+        /** v6: event counters for the new detector. Additive only — keeps all existing trips. */
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drive_sessions ADD COLUMN sharpTurns INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE drive_sessions ADD COLUMN hardAccelEvents INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE drive_sessions ADD COLUMN autoStarted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE drive_data_points ADD COLUMN isHardAccel INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 }
