@@ -2,8 +2,8 @@
 
 > A real-time vehicle telemetry and trip tracking app for Android, with Android Auto support.
 
-[![Android CI](https://github.com/YOUR_USERNAME/DriveTracker/actions/workflows/android.yml/badge.svg)](https://github.com/YOUR_USERNAME/DriveTracker/actions/workflows/android.yml)
-[![Release](https://github.com/YOUR_USERNAME/DriveTracker/actions/workflows/release.yml/badge.svg)](https://github.com/YOUR_USERNAME/DriveTracker/releases)
+[![Android CI](https://github.com/YOUR_USERNAME/DriveTracker/actions/workflows/android.yml/badge.svg)](https://github.com/ankitsny/DriveTracker/actions/workflows/android.yml)
+[![Release](https://github.com/YOUR_USERNAME/DriveTracker/actions/workflows/release.yml/badge.svg)](https://github.com/ankitsny/DriveTracker/releases)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-26-brightgreen)](https://developer.android.com/about/versions/oreo)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF)](https://kotlinlang.org)
 
