@@ -86,3 +86,79 @@ object CarDashboardRenderer {
         return bmp
     }
 }
+
+/** One wheel cell for the tyre diagram. */
+data class TyreCell(val code: String, val psi: Int?, val state: TyreState)
+enum class TyreState { OK, LOW, HIGH, MISSING }
+
+/**
+ * Draws a top-down car tyre diagram as a bitmap for the dedicated Android Auto Tyres screen.
+ * Order: [FL, FR, RL, RR, SPARE].
+ */
+object CarTyreRenderer {
+    private const val W = 640
+    private const val H = 460
+    private val GREEN = Color.parseColor("#34C759")
+    private val RED = Color.parseColor("#FF453A")
+    private val AMBER = Color.parseColor("#FF9F0A")
+    private val DIM = Color.parseColor("#66FFFFFF")
+    private val BODY = Color.parseColor("#1E2A3A")
+
+    private fun colorOf(s: TyreState) = when (s) {
+        TyreState.OK -> GREEN; TyreState.LOW -> RED; TyreState.HIGH -> AMBER; TyreState.MISSING -> DIM
+    }
+
+    fun render(cells: List<TyreCell>): Bitmap {
+        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        fun cell(i: Int) = cells.getOrNull(i) ?: TyreCell("", null, TyreState.MISSING)
+
+        // Car body.
+        val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BODY; style = Paint.Style.FILL }
+        val bodyStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = DIM; style = Paint.Style.STROKE; strokeWidth = 3f
+        }
+        val br = RectF(W / 2f - 95, 70f, W / 2f + 95, H - 120f)
+        c.drawRoundRect(br, 46f, 46f, body); c.drawRoundRect(br, 46f, 46f, bodyStroke)
+        val front = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = DIM; textAlign = Paint.Align.CENTER; textSize = 26f
+        }
+        c.drawText("FRONT", W / 2f, 108f, front)
+
+        val tw = 150f; val th = 120f
+        val cols = floatArrayOf(W / 2f - 150 - tw / 2, W / 2f + 150 - tw / 2)
+        val rows = floatArrayOf(60f, H - 120f - th)
+        drawTyre(c, cols[0], rows[0], tw, th, cell(0))   // FL
+        drawTyre(c, cols[1], rows[0], tw, th, cell(1))   // FR
+        drawTyre(c, cols[0], rows[1], tw, th, cell(2))   // RL
+        drawTyre(c, cols[1], rows[1], tw, th, cell(3))   // RR
+        drawTyre(c, W / 2f - tw / 2, H - th + 6f, tw, th - 12f, cell(4)) // spare
+        return bmp
+    }
+
+    private fun drawTyre(c: Canvas, x: Float, y: Float, w: Float, h: Float, cell: TyreCell) {
+        val col = colorOf(cell.state)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#11151C") }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = col; style = Paint.Style.STROKE; strokeWidth = 6f
+        }
+        val r = RectF(x, y, x + w, y + h)
+        c.drawRoundRect(r, 20f, 20f, fill); c.drawRoundRect(r, 20f, 20f, stroke)
+        val code = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = DIM; textAlign = Paint.Align.CENTER; textSize = 26f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        c.drawText(cell.code, x + w / 2, y + 34f, code)
+        val val_ = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = col; textAlign = Paint.Align.CENTER; textSize = 58f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }
+        c.drawText(cell.psi?.toString() ?: "—", x + w / 2, y + h / 2 + 24f, val_)
+        if (cell.psi != null) {
+            val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = DIM; textAlign = Paint.Align.CENTER; textSize = 22f
+            }
+            c.drawText("PSI", x + w / 2, y + h - 14f, unit)
+        }
+    }
+}
