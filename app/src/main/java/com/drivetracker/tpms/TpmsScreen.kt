@@ -68,7 +68,6 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
     DisposableEffect(Unit) { onDispose { viewModel.setManualScan(false) } }
 
     var assignWheel by remember { mutableStateOf<Wheel?>(null) }
-    var assignSensor by remember { mutableStateOf<TpmsSensor?>(null) }
 
     Scaffold(
         topBar = {
@@ -124,12 +123,11 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
             val unassigned = sensors.filter { it.wheel == Wheel.OTHER }
             if (unassigned.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
-                Text("Unassigned nearby (${unassigned.size})", color = TextSecondary, fontSize = 13.sp,
+                Text("Other sensors nearby (${unassigned.size})", color = TextSecondary, fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold)
+                Text("Tap a wheel above to add one to your car.", color = TextSecondary, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
-                unassigned.forEach { s ->
-                    UnassignedRow(s, config) { assignSensor = s }
-                }
+                unassigned.forEach { s -> UnassignedRow(s, config) }
             }
             Spacer(Modifier.height(32.dp))
         }
@@ -146,14 +144,6 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
                 assignWheel = null
             },
             onDismiss = { assignWheel = null },
-        )
-    }
-    // Tap an unassigned sensor -> choose which wheel it is.
-    assignSensor?.let { s ->
-        PickWheelDialog(
-            mac = s.mac,
-            onPick = { viewModel.assign(s.mac, it); assignSensor = null },
-            onDismiss = { assignSensor = null },
         )
     }
 }
@@ -259,10 +249,10 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun UnassignedRow(s: TpmsSensor, cfg: TpmsConfig, onAssign: () -> Unit) {
+private fun UnassignedRow(s: TpmsSensor, cfg: TpmsConfig) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .background(CardBackground, RoundedCornerShape(12.dp)).clickable { onAssign() }.padding(12.dp),
+            .background(CardBackground, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -270,7 +260,6 @@ private fun UnassignedRow(s: TpmsSensor, cfg: TpmsConfig, onAssign: () -> Unit) 
             Text("${s.reading.pressurePsi} PSI · ${s.reading.tempC}° · ${s.rssi} dBm",
                 color = TextPrimary, fontSize = 13.sp)
         }
-        Text("Assign ▸", color = AccentTeal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -281,43 +270,29 @@ private fun PickSensorDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onClear) { Text("Clear") } },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text(title) },
         text = {
             Column {
-                if (sensors.isEmpty()) Text("No sensors detected yet. Scan while driving.")
+                if (sensors.isEmpty()) Text("No sensors detected yet. Tap Scan, then drive or press a tyre.")
                 sensors.forEach { s ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(s) }.padding(vertical = 10.dp),
+                        Modifier.fillMaxWidth().clickable { onPick(s) }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(bandText(s, config), color = bandColor(s.reading.pressurePsi, config),
-                            fontWeight = FontWeight.Bold, modifier = Modifier.width(56.dp))
-                        Column { Text(s.mac, fontSize = 12.sp)
-                            Text(if (s.wheel == Wheel.OTHER) "unassigned" else "now ${s.wheel.code}",
-                                fontSize = 11.sp, color = TextSecondary) }
+                        Text("${s.reading.pressurePsi}", color = bandColor(s.reading.pressurePsi, config),
+                            fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(48.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.mac, fontSize = 12.sp, color = TextPrimary)
+                            Text(if (s.wheel == Wheel.OTHER) "not assigned" else "currently ${s.wheel.label}",
+                                fontSize = 11.sp, color = TextSecondary)
+                        }
                     }
                 }
-            }
-        },
-    )
-}
-
-@Composable
-private fun PickWheelDialog(mac: String, onPick: (Wheel) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Assign sensor") },
-        text = {
-            Column {
-                Text(mac, fontSize = 12.sp, color = TextSecondary)
-                Spacer(Modifier.height(8.dp))
-                (Wheel.ROAD + Wheel.SPARE).forEach { w ->
-                    Text(w.label, modifier = Modifier.fillMaxWidth().clickable { onPick(w) }.padding(vertical = 12.dp))
-                }
+                Divider(Modifier.padding(vertical = 4.dp))
+                Text("None — clear this wheel", color = Color(0xFFFF453A), fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().clickable { onClear() }.padding(vertical = 12.dp))
             }
         },
     )

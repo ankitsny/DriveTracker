@@ -48,6 +48,8 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".tpms.TpmsSnoozeReceiver" android:exported="false" />
+
         <service
             android:name=".sensors.DriveTrackingService"
             android:exported="false"

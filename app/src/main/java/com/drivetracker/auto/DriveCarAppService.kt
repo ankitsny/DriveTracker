@@ -208,4 +208,5 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
 @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
 interface TpmsEntryPoint {
     fun scanner(): com.drivetracker.tpms.TpmsScanner
+    fun alerts(): com.drivetracker.tpms.TpmsAlerts
 }
