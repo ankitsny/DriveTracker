@@ -150,8 +150,8 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
 
 /** PSI colour relative to the user's target band. */
 private fun bandColor(psi: Int, cfg: TpmsConfig): Color = when {
-    psi < cfg.low() -> Color(0xFFFF3B30)
-    psi > cfg.high() -> Color(0xFFFF9500)
+    cfg.tooLow(psi) -> Color(0xFFFF3B30)
+    cfg.tooHigh(psi) -> Color(0xFFFF9500)
     else -> Color(0xFF34C759)
 }
 
@@ -215,11 +215,29 @@ private fun AlertSettings(cfg: TpmsConfig, onChange: (TpmsConfig) -> Unit) {
                 { onChange(cfg.copy(targetPsi = (cfg.targetPsi - 1).coerceAtLeast(10))) },
                 { onChange(cfg.copy(targetPsi = (cfg.targetPsi + 1).coerceAtMost(80))) })
             Spacer(Modifier.height(8.dp))
-            Stepper("Tolerance", "± ${cfg.tolerancePsi} PSI",
-                { onChange(cfg.copy(tolerancePsi = (cfg.tolerancePsi - 1).coerceAtLeast(1))) },
-                { onChange(cfg.copy(tolerancePsi = (cfg.tolerancePsi + 1).coerceAtMost(15))) })
+            Stepper("Low warning", "below ${cfg.low()}",
+                { onChange(cfg.copy(lowTolerancePsi = (cfg.lowTolerancePsi + 1).coerceAtMost(10))) },
+                { onChange(cfg.copy(lowTolerancePsi = (cfg.lowTolerancePsi - 1).coerceAtLeast(1))) })
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("High-pressure warning", color = TextPrimary, fontSize = 14.sp)
+                    Text("Off ignores hot-tyre rise (low-only)", color = TextSecondary, fontSize = 11.sp)
+                }
+                Switch(checked = cfg.highAlertEnabled,
+                    onCheckedChange = { onChange(cfg.copy(highAlertEnabled = it)) })
+            }
+            if (cfg.highAlertEnabled) {
+                Spacer(Modifier.height(4.dp))
+                Stepper("High warning", "above ${cfg.high()}",
+                    { onChange(cfg.copy(highTolerancePsi = (cfg.highTolerancePsi + 1).coerceAtMost(20))) },
+                    { onChange(cfg.copy(highTolerancePsi = (cfg.highTolerancePsi - 1).coerceAtLeast(2))) })
+            }
             Spacer(Modifier.height(6.dp))
-            Text("Warns outside ${cfg.low()}–${cfg.high()} PSI", color = TextSecondary, fontSize = 12.sp)
+            Text(
+                if (cfg.highAlertEnabled) "Warns below ${cfg.low()} or above ${cfg.high()} PSI"
+                else "Warns below ${cfg.low()} PSI (high off)",
+                color = TextSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(14.dp))
             Text("Notify me", color = TextSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))

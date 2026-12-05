@@ -40,12 +40,20 @@ enum class AlertMode { ON, OFF, OFF_UNTIL_AA }
  */
 data class TpmsConfig(
     val targetPsi: Int = 33,
-    val tolerancePsi: Int = 4,
+    /** Low alert at targetPsi - lowTolerancePsi. Kept tight: underinflation is the dangerous case. */
+    val lowTolerancePsi: Int = 3,
+    /** High alert at targetPsi + highTolerancePsi. Wide by default so normal hot-tyre rise
+     *  (Indian summer highway runs, +5..+8 PSI) does not nag. */
+    val highTolerancePsi: Int = 10,
+    /** Turn the high-pressure warning off entirely -> low-pressure-only alerts. */
+    val highAlertEnabled: Boolean = true,
     val mode: AlertMode = AlertMode.ON,
 ) {
-    fun low() = targetPsi - tolerancePsi
-    fun high() = targetPsi + tolerancePsi
-    fun outOfBand(psi: Int) = psi < low() || psi > high()
+    fun low() = targetPsi - lowTolerancePsi
+    fun high() = targetPsi + highTolerancePsi
+    fun tooLow(psi: Int) = psi < low()
+    fun tooHigh(psi: Int) = highAlertEnabled && psi > high()
+    fun outOfBand(psi: Int) = tooLow(psi) || tooHigh(psi)
 }
 
 /** A sensor as currently seen in a scan: its latest reading plus signal/freshness. */

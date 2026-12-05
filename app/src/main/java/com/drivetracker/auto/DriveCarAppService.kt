@@ -78,14 +78,15 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
 
     /** Live tyre pressures for assigned sensors, newest-first, or null if none seen yet. */
     private fun tyreRow(): Row? {
-        val scanner = dagger.hilt.android.EntryPointAccessors
-            .fromApplication(carContext.applicationContext, TpmsEntryPoint::class.java).scanner()
+        val ep = dagger.hilt.android.EntryPointAccessors
+            .fromApplication(carContext.applicationContext, TpmsEntryPoint::class.java)
         val now = System.currentTimeMillis()
-        val tyres = scanner.sensors.value
+        val tyres = ep.scanner().sensors.value
             .filter { it.wheel != com.drivetracker.tpms.Wheel.OTHER && now - it.lastSeenMs < 120_000 }
         if (tyres.isEmpty()) return null
+        val cfg = ep.store().config.value
         val summary = tyres.joinToString("  ·  ") { "${it.wheel.code} ${it.reading.pressurePsi}" }
-        val anyBad = tyres.any { it.reading.pressurePsi < 25 || it.reading.pressurePsi > 40 }
+        val anyBad = tyres.any { cfg.outOfBand(it.reading.pressurePsi) }
         return row("Tyres (PSI)", summary, R.drawable.ic_car_tyre, if (anyBad) CarColor.RED else CarColor.GREEN)
     }
 
@@ -209,4 +210,5 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
 interface TpmsEntryPoint {
     fun scanner(): com.drivetracker.tpms.TpmsScanner
     fun alerts(): com.drivetracker.tpms.TpmsAlerts
+    fun store(): com.drivetracker.tpms.TpmsStore
 }

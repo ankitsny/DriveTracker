@@ -92,11 +92,11 @@ class TpmsAlerts @Inject constructor(
 
     private fun notify(s: TpmsSensor, cfg: TpmsConfig) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        val dir = if (s.reading.pressurePsi < cfg.low()) "LOW" else "HIGH"
+        val dir = if (cfg.tooLow(s.reading.pressurePsi)) "LOW" else "HIGH"
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_car_tyre)
             .setContentTitle("${s.wheel.label}: $dir pressure")
-            .setContentText("${s.reading.pressurePsi} PSI (target ${cfg.targetPsi}±${cfg.tolerancePsi})")
+            .setContentText("${s.reading.pressurePsi} PSI (ok ${cfg.low()}–${if (cfg.highAlertEnabled) cfg.high().toString() else "∞"})")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .addAction(0, "Snooze 1h", snoozeIntent(s.mac, SNOOZE_1H))

@@ -24,13 +24,20 @@ class TpmsStore @Inject constructor(@ApplicationContext context: Context) {
 
     private fun loadConfig() = TpmsConfig(
         targetPsi = cfg.getInt("target", 33),
-        tolerancePsi = cfg.getInt("tolerance", 4),
+        lowTolerancePsi = cfg.getInt("lowTol", 3),
+        highTolerancePsi = cfg.getInt("highTol", 10),
+        highAlertEnabled = cfg.getBoolean("highOn", true),
         mode = runCatching { AlertMode.valueOf(cfg.getString("mode", "ON")!!) }.getOrDefault(AlertMode.ON),
     )
 
     fun setConfig(c: TpmsConfig) {
-        cfg.edit().putInt("target", c.targetPsi).putInt("tolerance", c.tolerancePsi)
-            .putString("mode", c.mode.name).apply()
+        cfg.edit()
+            .putInt("target", c.targetPsi)
+            .putInt("lowTol", c.lowTolerancePsi)
+            .putInt("highTol", c.highTolerancePsi)
+            .putBoolean("highOn", c.highAlertEnabled)
+            .putString("mode", c.mode.name)
+            .apply()
         _config.value = c
     }
 
