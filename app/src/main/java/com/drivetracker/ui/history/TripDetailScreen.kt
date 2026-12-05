@@ -238,7 +238,13 @@ fun TripDetailScreen(
                     val stoppedMins = s.stoppedTimeMs / 60000
                     DetailStat("Stopped Time", "${stoppedMins}m")
                     DetailStat("Top Corner", "${s.topCornerSpeedKmh.toInt()} km/h")
-                    
+                    DetailStat("0–100 km/h", if (s.best0to100Ms == 0L) "—" else "${s.best0to100Ms / 1000f}s")
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     val sizeKb = (points.size * 40) / 1024
                     DetailStat("Data Size", "${sizeKb} KB")
                 }

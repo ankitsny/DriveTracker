@@ -117,6 +117,14 @@ fun ProfileScreen(
                     }
                 }
 
+                // Stats row 3
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatCard("Best 0–100", stats.formattedBest0to100.removeSuffix("s"), "s", Modifier.weight(1f))
+                        StatCard("Peak G", "%.2f".format(stats.peakGForce), "G", Modifier.weight(1f))
+                    }
+                }
+
                 item { Spacer(modifier = Modifier.height(8.dp)) }
 
                 item {

@@ -153,6 +153,8 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
                 R.drawable.ic_car_shield, sc
             ))
             tyreInfoRow()?.let { pane.addRow(it) }
+            // Strip holds max 2 actions: Pause/Resume + Tyres (so tyres are reachable while
+            // recording). Stop is a single prominent pane action.
             strip.addAction(
                 Action.Builder()
                     .setIcon(icon(
@@ -165,8 +167,15 @@ class DriveCarScreen(carContext: CarContext) : Screen(carContext) {
             )
             strip.addAction(
                 Action.Builder()
+                    .setIcon(icon(R.drawable.ic_car_tyre))
+                    .setOnClickListener { screenManager.push(DriveCarTyreScreen(carContext)) }
+                    .build()
+            )
+            pane.addAction(
+                Action.Builder()
                     .setIcon(icon(R.drawable.ic_car_stop, CarColor.RED))
                     .setTitle("Stop")
+                    .setBackgroundColor(CarColor.RED)
                     .setOnClickListener { DriveTrackingService.stop(carContext) }
                     .build()
             )
