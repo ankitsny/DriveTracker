@@ -86,8 +86,9 @@ object TpmsParser {
 
     /** Pressure in PSI, or null when the field is the 0xFFFF "no data" sentinel (app bn.b.e/z). */
     private fun pressure(bytes: ByteArray): Int? {
-        if (le(bytes) == 0xFFFF) return null
-        val psi = Math.round(le(bytes) / 100f)
+        val raw = le(bytes)
+        if (raw == 0xFFFF) return null
+        val psi = raw / 100                 // vendor bn.b.e: Math.round(int/100) == integer truncation
         return if (psi in 0..217) psi else null
     }
 
@@ -95,7 +96,7 @@ object TpmsParser {
     private fun surfaceTemp(bytes: ByteArray): Int? {
         val a = le(bytes)
         if (a == 0xFFFF) return null
-        val c = if (a <= 32768) Math.round(a / 100f) else -Math.round((a - 32768) / 100f)
+        val c = if (a <= 32768) a / 100 else -((a - 32768) / 100)   // vendor bn.b.f: integer division
         return if (c in -40..125) c else null
     }
 

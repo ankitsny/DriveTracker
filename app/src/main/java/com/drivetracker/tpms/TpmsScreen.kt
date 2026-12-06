@@ -69,6 +69,12 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
 
     var assignWheel by remember { mutableStateOf<Wheel?>(null) }
 
+    // Ticks every second so each sensor's "updated Xs ago" age stays live (vendor app shows this too).
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -114,7 +120,7 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
             }
 
             Spacer(Modifier.height(16.dp))
-            CarDiagram(sensors, config) { assignWheel = it }
+            CarDiagram(sensors, config, nowMs) { assignWheel = it }
 
             Spacer(Modifier.height(20.dp))
             AlertSettings(config, onChange = viewModel::setConfig)
@@ -156,13 +162,13 @@ private fun bandColor(psi: Int, cfg: TpmsConfig): Color = when {
 }
 
 @Composable
-private fun CarDiagram(sensors: List<TpmsSensor>, cfg: TpmsConfig, onTap: (Wheel) -> Unit) {
+private fun CarDiagram(sensors: List<TpmsSensor>, cfg: TpmsConfig, nowMs: Long, onTap: (Wheel) -> Unit) {
     fun of(w: Wheel) = sensors.firstOrNull { it.wheel == w }
     Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                WheelSlot(Wheel.FRONT_LEFT, of(Wheel.FRONT_LEFT), cfg, onTap)
-                WheelSlot(Wheel.FRONT_RIGHT, of(Wheel.FRONT_RIGHT), cfg, onTap)
+                WheelSlot(Wheel.FRONT_LEFT, of(Wheel.FRONT_LEFT), cfg, nowMs, onTap)
+                WheelSlot(Wheel.FRONT_RIGHT, of(Wheel.FRONT_RIGHT), cfg, nowMs, onTap)
             }
             // Car body.
             Box(
@@ -172,18 +178,27 @@ private fun CarDiagram(sensors: List<TpmsSensor>, cfg: TpmsConfig, onTap: (Wheel
                 contentAlignment = Alignment.Center,
             ) { Text("FRONT", color = TextSecondary, fontSize = 9.sp) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                WheelSlot(Wheel.REAR_LEFT, of(Wheel.REAR_LEFT), cfg, onTap)
-                WheelSlot(Wheel.REAR_RIGHT, of(Wheel.REAR_RIGHT), cfg, onTap)
+                WheelSlot(Wheel.REAR_LEFT, of(Wheel.REAR_LEFT), cfg, nowMs, onTap)
+                WheelSlot(Wheel.REAR_RIGHT, of(Wheel.REAR_RIGHT), cfg, nowMs, onTap)
             }
             Spacer(Modifier.height(16.dp))
-            WheelSlot(Wheel.SPARE, of(Wheel.SPARE), cfg, onTap)
+            WheelSlot(Wheel.SPARE, of(Wheel.SPARE), cfg, nowMs, onTap)
         }
     }
 }
 
+/** Short relative age: "now", "12s", "3m", "2h". */
+private fun ago(ms: Long): String = when {
+    ms < 2_000 -> "now"
+    ms < 60_000 -> "${ms / 1000}s"
+    ms < 3_600_000 -> "${ms / 60_000}m"
+    else -> "${ms / 3_600_000}h"
+}
+
 @Composable
-private fun WheelSlot(wheel: Wheel, s: TpmsSensor?, cfg: TpmsConfig, onTap: (Wheel) -> Unit) {
-    val stale = s != null && System.currentTimeMillis() - s.lastSeenMs > 120_000
+private fun WheelSlot(wheel: Wheel, s: TpmsSensor?, cfg: TpmsConfig, nowMs: Long, onTap: (Wheel) -> Unit) {
+    val age = if (s == null) 0L else nowMs - s.lastSeenMs
+    val stale = s != null && age > 120_000
     val color = if (s == null) TextSecondary else bandColor(s.reading.pressurePsi, cfg)
     Column(
         Modifier.width(84.dp).height(84.dp)
@@ -198,9 +213,11 @@ private fun WheelSlot(wheel: Wheel, s: TpmsSensor?, cfg: TpmsConfig, onTap: (Whe
         if (s == null) {
             Text("tap to set", color = TextSecondary, fontSize = 10.sp, textAlign = TextAlign.Center)
         } else {
-            Text("${s.reading.pressurePsi}", color = color, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("${s.reading.pressurePsi}", color = color, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text("PSI · ${s.reading.tempC}°", color = TextSecondary, fontSize = 9.sp)
-            if (stale) Text("asleep", color = Color(0xFFFF9500), fontSize = 8.sp)
+            Text(s.mac.takeLast(5), color = TextSecondary, fontSize = 8.sp)  // sensor ID, to re-map after a loss
+            if (stale) Text("asleep · ${ago(age)}", color = Color(0xFFFF9500), fontSize = 8.sp)
+            else Text(ago(age), color = TextSecondary, fontSize = 8.sp)
         }
     }
 }

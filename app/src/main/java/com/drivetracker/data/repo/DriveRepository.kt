@@ -50,4 +50,6 @@ class DriveRepository @Inject constructor(
     suspend fun saveDataPoints(points: List<DriveDataPoint>) = dao.insertDataPoints(points)
 
     suspend fun deleteSession(session: DriveSession) = dao.deleteSession(session)
+
+    suspend fun deleteSessions(sessions: List<DriveSession>) = dao.deleteSessions(sessions)
 }

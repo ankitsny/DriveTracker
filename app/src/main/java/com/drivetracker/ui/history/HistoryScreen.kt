@@ -1,17 +1,26 @@
 package com.drivetracker.ui.history
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,13 +46,43 @@ fun HistoryScreen(
 ) {
     val sessions by viewModel.allSessions.collectAsState()
 
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val selectionMode = selected.isNotEmpty()
+    // Drop any selected ids that no longer exist (e.g. after a delete) so the count stays correct.
+    val visibleIds = sessions.map { it.id }.toSet()
+    if (selectionMode && selected.any { it !in visibleIds }) selected = selected intersect visibleIds
+
+    fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Trip History", color = TextPrimary, fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        if (selectionMode) "${selected.size} selected" else "Trip History",
+                        color = TextPrimary, fontWeight = FontWeight.Bold,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                    IconButton(onClick = { if (selectionMode) selected = emptySet() else onBack() }) {
+                        if (selectionMode) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear selection", tint = TextPrimary)
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                        }
+                    }
+                },
+                actions = {
+                    if (selectionMode) {
+                        IconButton(onClick = {
+                            selected = if (selected.size == sessions.size) emptySet() else sessions.map { it.id }.toSet()
+                        }) {
+                            Icon(Icons.Filled.SelectAll, contentDescription = "Select all", tint = TextPrimary)
+                        }
+                        IconButton(onClick = { confirmDelete = true }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete selected", tint = Color(0xFFFF3B30))
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
@@ -51,6 +90,22 @@ fun HistoryScreen(
         },
         containerColor = DarkBackground
     ) { paddingValues ->
+        if (confirmDelete) {
+            val n = selected.size
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.deleteSessions(sessions.filter { it.id in selected })
+                        selected = emptySet()
+                        confirmDelete = false
+                    }) { Text("Delete", color = Color(0xFFFF3B30)) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                title = { Text("Delete $n ${if (n == 1) "trip" else "trips"}?") },
+                text = { Text("This permanently removes the selected ${if (n == 1) "trip and its" else "trips and their"} recorded route data.") },
+            )
+        }
         if (sessions.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(paddingValues),
@@ -70,16 +125,28 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(sessions) { session ->
-                    TripCard(session, onClick = { onTripClick(session.id) })
+                    TripCard(
+                        session = session,
+                        selected = session.id in selected,
+                        selectionMode = selectionMode,
+                        onClick = { if (selectionMode) toggle(session.id) else onTripClick(session.id) },
+                        onLongClick = { toggle(session.id) },
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun TripCard(session: DriveSession, onClick: () -> Unit) {
+fun TripCard(
+    session: DriveSession,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+) {
     val dateFormat = SimpleDateFormat("MMM dd, yyyy • hh:mm a", Locale.getDefault())
     val dateString = dateFormat.format(Date(session.timestamp))
     val hours = session.durationMs / 3_600_000
@@ -101,10 +168,17 @@ fun TripCard(session: DriveSession, onClick: () -> Unit) {
         else -> Color(0xFFFF3B30)
     }
 
+    val accent = Color(0xFF0A84FF)
     Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (selected) Modifier.border(2.dp, accent, RoundedCornerShape(16.dp)) else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) accent.copy(alpha = 0.12f) else CardBackground
+        ),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -112,6 +186,10 @@ fun TripCard(session: DriveSession, onClick: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                if (selectionMode) {
+                    Checkbox(checked = selected, onCheckedChange = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Icon(Icons.Filled.DirectionsCar, contentDescription = "Trip", tint = TextSecondary, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {

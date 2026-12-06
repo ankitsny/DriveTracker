@@ -61,22 +61,34 @@ class TpmsScanner @Inject constructor(
 
     private var scanner: BluetoothLeScanner? = null
     private val callback = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val raw = result.scanRecord?.bytes ?: return
-            val reading = TpmsParser.parse(result.device.address, raw) ?: return
-            readings.value = readings.value + (reading.mac to TpmsSensor(
-                mac = reading.mac,
-                wheel = store.wheelOf(reading.mac),
-                reading = reading,
-                rssi = result.rssi,
-                lastSeenMs = System.currentTimeMillis(),
-            ))
+        override fun onScanResult(callbackType: Int, result: ScanResult) = ingest(result)
+
+        override fun onBatchScanResults(results: MutableList<ScanResult>) {
+            results.forEach(::ingest)
         }
 
         override fun onScanFailed(errorCode: Int) {
             Log.w(TAG, "BLE scan failed: $errorCode")
         }
     }
+
+    private fun ingest(result: ScanResult) {
+        val raw = result.scanRecord?.bytes ?: return
+        val reading = TpmsParser.parse(result.device.address, raw) ?: return
+        // Ground-truth log: decoded value next to the raw advertisement, so a reading that disagrees
+        // with the vendor app can be checked against the bytes that produced it (no guessing scale).
+        Log.d(TAG, "tpms ${reading.mac} p=${reading.pressurePsi} t=${reading.tempC} " +
+            "enc=${reading.encrypted} rssi=${result.rssi} adv=${raw.toHex()}")
+        readings.value = readings.value + (reading.mac to TpmsSensor(
+            mac = reading.mac,
+            wheel = store.wheelOf(reading.mac),
+            reading = reading,
+            rssi = result.rssi,
+            lastSeenMs = System.currentTimeMillis(),
+        ))
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     /** Debug only: inject synthetic sensors so the UI can be seen without live (awake) hardware. */
     fun injectDemo() {
@@ -105,6 +117,12 @@ class TpmsScanner @Inject constructor(
         val s = adapter.bluetoothLeScanner ?: return
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            // OnePlus/Oppo ColorOS filters repeated/weak adverts hard without these, so readings
+            // freeze on the first frame. Aggressive match + max matches keeps them flowing live.
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setNumOfMatches(ScanSettings.MATCH_NUM_MAX_ADVERTISEMENT)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setReportDelay(0)
             .build()
         try {
             s.startScan(emptyList(), settings, callback)

@@ -6,6 +6,13 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** Which wheel a TPMS sensor MAC is mapped to. In Room (not prefs) so it survives updates with the trips. */
+@Entity(tableName = "wheel_assignments")
+data class WheelAssignment(
+    @PrimaryKey val mac: String,
+    val wheel: String,
+)
+
 @Entity(tableName = "drive_sessions")
 data class DriveSession(
     @PrimaryKey(autoGenerate = true)
