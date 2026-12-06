@@ -62,6 +62,8 @@ class TpmsStore @Inject constructor(
         highTolerancePsi = cfg.getInt("highTol", 10),
         highAlertEnabled = cfg.getBoolean("highOn", true),
         mode = runCatching { AlertMode.valueOf(cfg.getString("mode", "ON")!!) }.getOrDefault(AlertMode.ON),
+        scanPowerCharging = runCatching { ScanPower.valueOf(cfg.getString("scanChg", "REALTIME")!!) }.getOrDefault(ScanPower.REALTIME),
+        scanPowerBattery = runCatching { ScanPower.valueOf(cfg.getString("scanBat", "BALANCED")!!) }.getOrDefault(ScanPower.BALANCED),
     )
 
     fun setConfig(c: TpmsConfig) {
@@ -71,6 +73,8 @@ class TpmsStore @Inject constructor(
             .putInt("highTol", c.highTolerancePsi)
             .putBoolean("highOn", c.highAlertEnabled)
             .putString("mode", c.mode.name)
+            .putString("scanChg", c.scanPowerCharging.name)
+            .putString("scanBat", c.scanPowerBattery.name)
             .apply()
         _config.value = c
     }

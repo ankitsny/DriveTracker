@@ -34,6 +34,13 @@ enum class Wheel(val label: String, val code: String) {
 /** Pressure-alert behaviour. */
 enum class AlertMode { ON, OFF, OFF_UNTIL_AA }
 
+/** BLE scan power. Higher = fresher readings, more battery. Maps to an Android SCAN_MODE_*. */
+enum class ScanPower(val label: String) {
+    REALTIME("Real-time"),   // SCAN_MODE_LOW_LATENCY, continuous
+    BALANCED("Balanced"),    // SCAN_MODE_BALANCED, ~40% duty
+    SAVER("Battery saver"),  // SCAN_MODE_LOW_POWER, ~10% duty
+}
+
 /**
  * Target pressure and alert settings. One target for all wheels (spare included); alerts fire when
  * a wheel is more than [tolerancePsi] away from [targetPsi].
@@ -48,6 +55,10 @@ data class TpmsConfig(
     /** Turn the high-pressure warning off entirely -> low-pressure-only alerts. */
     val highAlertEnabled: Boolean = true,
     val mode: AlertMode = AlertMode.ON,
+    /** Scan power while charging or on Android Auto (car power available). */
+    val scanPowerCharging: ScanPower = ScanPower.REALTIME,
+    /** Scan power on battery — covers wireless Android Auto and off-car manual scans. */
+    val scanPowerBattery: ScanPower = ScanPower.BALANCED,
 ) {
     fun low() = targetPsi - lowTolerancePsi
     fun high() = targetPsi + highTolerancePsi

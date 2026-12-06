@@ -6,17 +6,24 @@ import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.util.Log
 import com.drivetracker.auto.CarConnectionMonitor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -38,18 +45,64 @@ class TpmsScanner @Inject constructor(
 
     /** User pressed "Scan" on the phone screen (off-car). Android Auto drives auto-scan separately. */
     private val manual = MutableStateFlow(false)
+    private var manualTimeout: Job? = null
 
-    /** Scan runs automatically while Android Auto is connected, or while the user holds a manual scan. */
-    val active: StateFlow<Boolean> =
-        combine(CarConnectionMonitor.connected, manual) { car, m -> car || m }
-            .stateIn(scope, SharingStarted.Eagerly, false)
-
-    init {
-        scope.launch { active.collect { on -> if (on) startScanning() else stopScanning() } }
+    /** Whether the phone is on external power now. Updated by [powerReceiver]. */
+    private val charging = MutableStateFlow(readCharging())
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { charging.value = readCharging() }
     }
 
-    /** Off-car manual control from the TPMS screen. No effect on the Android Auto auto-scan. */
-    fun setManualScan(on: Boolean) { manual.value = on }
+    /** What scan to run now: on/off plus the power level the user picked for this context. */
+    private data class ScanPlan(val on: Boolean, val power: ScanPower)
+
+    /**
+     * Scan runs while Android Auto is connected, or while a manual scan is held. The power level is
+     * the user's charging setting when on external power (wired AA / plugged in) and the battery
+     * setting otherwise (wireless AA, off-car manual). Changes here restart the scan with the new mode.
+     */
+    private val plan: StateFlow<ScanPlan> =
+        combine(CarConnectionMonitor.connected, manual, charging, store.config) { car, m, chg, cfg ->
+            val power = if (chg) cfg.scanPowerCharging else cfg.scanPowerBattery
+            when {
+                car -> ScanPlan(true, power)
+                m -> ScanPlan(true, cfg.scanPowerBattery)   // manual is always off-car → battery setting
+                else -> ScanPlan(false, power)
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, ScanPlan(false, ScanPower.BALANCED))
+
+    /** True while scanning — drives the UI's scanning indicator. */
+    val active: StateFlow<Boolean> =
+        plan.map { it.on }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    init {
+        context.registerReceiver(powerReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        })
+        scope.launch {
+            plan.collect { p ->                             // data class: emits only when on/power changes
+                stopScanning()                              // restart so the power level follows the plan
+                if (p.on) startScanning(p.power)
+            }
+        }
+    }
+
+    private fun readCharging(): Boolean {
+        val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return when (i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+            BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL -> true
+            else -> false
+        }
+    }
+
+    /** Off-car manual control from the TPMS screen. Auto-stops after a few minutes so the radio never
+     *  runs flat-out on battery if the user walks away with the screen open. */
+    fun setManualScan(on: Boolean) {
+        manual.value = on
+        manualTimeout?.cancel()
+        if (on) manualTimeout = scope.launch { delay(MANUAL_SCAN_TIMEOUT_MS); manual.value = false }
+    }
 
     /** Sensors seen this scan, assigned wheels first, with the user's wheel labels applied. */
     val sensors: StateFlow<List<TpmsSensor>> =
@@ -107,7 +160,7 @@ class TpmsScanner @Inject constructor(
     }
 
     @SuppressLint("MissingPermission") // caller guarantees BLUETOOTH_SCAN / location is granted
-    private fun startScanning() {
+    private fun startScanning(power: ScanPower) {
         if (scanner != null) return
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -116,7 +169,13 @@ class TpmsScanner @Inject constructor(
         }
         val s = adapter.bluetoothLeScanner ?: return
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(
+                when (power) {
+                    ScanPower.REALTIME -> ScanSettings.SCAN_MODE_LOW_LATENCY
+                    ScanPower.BALANCED -> ScanSettings.SCAN_MODE_BALANCED
+                    ScanPower.SAVER -> ScanSettings.SCAN_MODE_LOW_POWER
+                }
+            )
             // OnePlus/Oppo ColorOS filters repeated/weak adverts hard without these, so readings
             // freeze on the first frame. Aggressive match + max matches keeps them flowing live.
             .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
@@ -144,5 +203,6 @@ class TpmsScanner @Inject constructor(
 
     private companion object {
         const val TAG = "TpmsScanner"
+        const val MANUAL_SCAN_TIMEOUT_MS = 3 * 60 * 1000L
     }
 }

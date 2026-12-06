@@ -125,6 +125,9 @@ fun TpmsScreen(onBack: () -> Unit, viewModel: TpmsViewModel = hiltViewModel()) {
             Spacer(Modifier.height(20.dp))
             AlertSettings(config, onChange = viewModel::setConfig)
 
+            Spacer(Modifier.height(16.dp))
+            ScanSettings(config, onChange = viewModel::setConfig)
+
             // Other Treel sensors nearby (neighbours' cars): kept separate, never alerted on.
             val unassigned = sensors.filter { it.wheel == Wheel.OTHER }
             if (unassigned.isNotEmpty()) {
@@ -262,6 +265,29 @@ private fun AlertSettings(cfg: TpmsConfig, onChange: (TpmsConfig) -> Unit) {
                 ModeChip("On", cfg.mode == AlertMode.ON) { onChange(cfg.copy(mode = AlertMode.ON)) }
                 ModeChip("Off", cfg.mode == AlertMode.OFF) { onChange(cfg.copy(mode = AlertMode.OFF)) }
                 ModeChip("Off till next AA", cfg.mode == AlertMode.OFF_UNTIL_AA) { onChange(cfg.copy(mode = AlertMode.OFF_UNTIL_AA)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanSettings(cfg: TpmsConfig, onChange: (TpmsConfig) -> Unit) {
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBackground)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Scanning", color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+
+            Text("Charging / Android Auto", color = TextSecondary, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScanPower.values().forEach { p ->
+                    ModeChip(p.label, cfg.scanPowerCharging == p) { onChange(cfg.copy(scanPowerCharging = p)) }
+                }
+            }
+
+            Text("On battery (wireless AA, manual scan)", color = TextSecondary, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScanPower.values().forEach { p ->
+                    ModeChip(p.label, cfg.scanPowerBattery == p) { onChange(cfg.copy(scanPowerBattery = p)) }
+                }
             }
         }
     }
