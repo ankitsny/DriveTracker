@@ -74,7 +74,9 @@
             android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.IOT" />
+                <!-- NAVIGATION is the only template category real phone-projection cars surface
+                     for a sideloaded app; IOT shows only in the DHU / Android Automotive OS. -->
+                <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
 
